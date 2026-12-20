@@ -246,6 +246,29 @@ function drawReward(t){
  else lanterns(elapsed,scale)
  c.restore()
 }
+const locked=a=>!a.length||(a.length===4&&pure(a))
+let sealing=null
+function cork(x,y,age){
+ // Drop into the neck, compress on contact, then settle.
+ const fall=clamp(age/240),bounce=clamp((age-240)/190)
+ const press=Math.sin(bounce*Math.PI)*(1-bounce)
+ c.save()
+ c.translate(x,y);c.scale(S,S)
+ c.globalAlpha=clamp(fall*3)
+ c.translate(0,-32*(1-fall*fall)+3*press)
+ c.scale(1+.08*press,1-.16*press)
+ c.rotate(-.14*(1-fall))
+ let body=new Path2D('M-26 -19 L-23 1 Q0 8 23 1 L26 -19Z')
+ let wood=c.createLinearGradient(-26,0,26,0)
+ ;['#94512f','#edb674','#d49153','#ae6438','#784126'].forEach((col,i)=>wood.addColorStop(i/4,col))
+ c.fillStyle=wood;c.fill(body);c.strokeStyle='#744121';c.lineWidth=1.2;c.stroke(body)
+ for(let i=0;i<27;i++)oval(i*17%43-21,-13+i*7%14+Math.sin(i)*2,1.1,.7,i%3?'#703d245e':'#fff0b594')
+ oval(0,-19,26,5.5,'#f3c486');c.stroke()
+ oval(0,-19,20,3.3,'#dfa568')
+ for(let i=0;i<12;i++)oval(i*13%37-18,-19+Math.sin(i)*2,1,.55,'#7b43287a')
+ c.beginPath();c.ellipse(0,0,30,5,0,.12,Math.PI-.12);c.strokeStyle='#ffffffad';c.lineWidth=2;c.stroke()
+ c.restore()
+}
 function frame(t){
  c.drawImage(scene,0,0,W,H)
  let p=anim?clamp((t-anim.t)/anim.duration):0,f=ease(clamp((p-.3)/.42))
@@ -254,6 +277,7 @@ function frame(t){
  if(anim&&anim.i===i)return
  let a=b[i],sel=selected===i,receiving=anim&&anim.j===i
  tube(receiving?a.concat(Array(anim.n).fill(topOf(a))):a,x,y-(sel?15*S:0),0,a.length+(receiving?f*anim.n:0),sel||guide===i,receiving?4*Math.sin(f*Math.PI):.65,t)
+ if(locked(a))cork(x,y,sealing?.ids.includes(i)?t-sealing.t:500)
  if(sel||guide===i){let d=y-37*S+3*Math.sin(t*.005);line([[x-7,d-5],[x,d],[x+7,d-5]],dark?'white':'#236260',3)}
  })
  if(anim){
@@ -268,11 +292,14 @@ function frame(t){
  }
  tube(a,x,y,angle,amount,false,0,t)
  if(p===1){historyList.push(b.map(a=>a.slice()));move(b,i,j);anim=null;refresh()
- if(!won(b)&&pure(b[j])&&b[j].length===4&&!reduced.matches)burst={t,j}
- if(won(b)){if(!done.includes(level))done.push(level);save();burst=null;celebrate(t)}
+ let ids=[i,j].filter(k=>locked(b[k]))
+ if(ids.length&&!reduced.matches)sealing={t,ids}
+ if(locked(b[j])&&!reduced.matches)burst={t:t+240,j}
+ if(won(b)){if(!done.includes(level))done.push(level);save();celebrate(t+(ids.length?430:0))}
  }
  }
- if(burst){
+ if(sealing&&t-sealing.t>=430)sealing=null
+ if(burst&&t>=burst.t){
  let u=(t-burst.t)/1350,{x,y}=pos[burst.j]
  c.save();c.globalAlpha=clamp(1-u*u)
  for(let i=0;i<22;i++){
@@ -282,24 +309,25 @@ function frame(t){
  }
  c.restore();if(u>1)burst=null
  }
- if(reward)drawReward(t)
+ if(reward&&t>=reward.t)drawReward(t)
  requestAnimationFrame(frame)
 }
 function say(s){$('#message').textContent=s}
 function refresh(){
- selected=guide=-1
+ sealing=null;selected=guide=-1
  $('h1').textContent='Level '+level;$('small').textContent=historyList.length+(historyList.length===1?" move":" moves")
  $('#undo').disabled=!historyList.length
  say(won(b)?'Beautifully sorted':level===1?'Tap a tube, then a matching color.':'Match the top colors.')
  board.replaceChildren()
- b.forEach((a,i)=>{let el=document.createElement('button');el.ariaLabel='Tube '+(i+1)+', bottom to top '+(a.map(k=>names[k]).join(', ')||'empty');el.onclick=()=>choose(i);board.append(el)})
+ b.forEach((a,i)=>{let el=document.createElement('button');el.ariaLabel='Tube '+(i+1)+', bottom to top '+(a.map(k=>names[k]).join(', ')||'empty');if(locked(a)){el.ariaLabel+=', corked';el.setAttribute('aria-disabled','true')}el.onclick=()=>choose(i);board.append(el)})
  layout();save()
 }
 function choose(j){
  if(anim||won(b))return
+ if(locked(b[j])){say('Corked tubes are locked.');return}
  let i=selected;guide=-1
  if(i===j){selected=-1;say('Choose a tube.');return}
- if(i<0){if(!b[j].length)return;selected=j;say('Choose a matching top with room.');return}
+ if(i<0){selected=j;say('Choose a matching top with room.');return}
  if(!legal(b,i,j)){say(topOf(b[i])===topOf(b[j])?'The whole band needs room.':'The top colors must match.');return}
  selected=-1;anim={i,j,n:run(b[i]),t:performance.now(),duration:reduced.matches?90:970}
 }
@@ -330,7 +358,7 @@ function complete(){
 }
 function menu(){
  if(anim)return
- dialog.innerHTML='<h2>Stillwater</h2><p>Tap a tube, then one with the same top color. The entire top band must fit. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><button class=primary>Back to game</button>'
+ dialog.innerHTML='<h2>Stillwater</h2><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><button class=primary>Back to game</button>'
  for(let i=1;i<=120;i++){let el=document.createElement('button');el.textContent=i+(done.includes(i)?' ✓':'');if(i===level)el.className='primary';el.onclick=()=>start(i);$('#levels').append(el)}
  dialog.lastChild.onclick=()=>won(b)?complete():dialog.close();dialog.showModal();$('#levels .primary').scrollIntoView({block:'nearest'})
 }
