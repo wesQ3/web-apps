@@ -105,9 +105,12 @@ function landscape(){
  for(let i=0;i<3;i++){let a=W*.12+i*16,d=H*.16+[6,-5,2][i];line([[a-6,d-2],[a,d+1],[a+5,d-3]],dark?'#eee':'#46777a',1.4)}
  scene.width=canvas.width;scene.height=canvas.height;scene.getContext('2d').drawImage(canvas,0,0)
 }
-function layout(){
+function layout(repaint=false){
  W=innerWidth;H=innerHeight;let scale=Math.min(devicePixelRatio,3)
- canvas.width=W*scale;canvas.height=H*scale;c.scale(scale,scale);landscape()
+ // Resizing clears the visible canvas. Ordinary moves only update hit areas.
+ if(repaint||canvas.width!==Math.floor(W*scale)||canvas.height!==Math.floor(H*scale)){
+  canvas.width=W*scale;canvas.height=H*scale;c.scale(scale,scale);landscape()
+ }
  let rect=board.getBoundingClientRect(),rows=rect.height<rect.width*.66?1:2,cols=Math.ceil(b.length/rows),dy=rect.height/rows,dx=Math.min(rect.width/cols,dy*.45,148)
  S=Math.min(dx/94,dy/228,1.25)
  pos=b.map((a,i)=>{
@@ -176,7 +179,7 @@ function frame(t){
  let {i,j,n}=anim,a=b[i],src=pos[i],dst=pos[j],dir=dst.x>W/2?1:-1
  let q=ease(Math.min(clamp(p/.3),clamp((1-p)/.28))),amount=a.length-f*n
  let angle=dir*q*(amount*37>82?Math.atan((164-37*amount)/27):Math.atan(164*164/(108*Math.max(.01,37*amount))))
- let x=src.x+(dst.x-src.x-dir*28*S*Math.cos(angle))*q,y=src.y-15*S+(dst.y-src.y-40*S)*q
+ let x=src.x+(dst.x-src.x-dir*28*S*Math.cos(angle))*q,y=src.y+(dst.y-src.y-55*S)*q-(p<.3?15*S*(1-q):0)
  if(f>0&&f<1){
  let h=dst.y+(164-37*(b[j].length+f*n))*S
  line([[dst.x,y+20*S],[dst.x,h]],colors[topOf(a)],S*9*Math.sin(Math.PI*f)**.25)
@@ -219,7 +222,7 @@ function choose(j){
  selected=-1;anim={i,j,n:run(b[i]),t:performance.now(),duration:matchMedia('(prefers-reduced-motion: reduce)').matches?90:970}
 }
 function start(n){dialog.close();level=n;b=generate(n).b;historyList=[];burst=null;refresh()}
-function theme(){document.body.classList.toggle('dark',dark);icon('theme',dark?'sun':'moon');document.querySelector('meta[name=theme-color]').content=dark?'#101c39':'#bde7ea';layout();save()}
+function theme(){document.body.classList.toggle('dark',dark);icon('theme',dark?'sun':'moon');document.querySelector('meta[name=theme-color]').content=dark?'#101c39':'#bde7ea';layout(true);save()}
 $('#theme').onclick=()=>{dark=!dark;theme()}
 $('#reset').onclick=()=>{if(!anim)start(level)}
 $('#undo').onclick=()=>{if(!anim&&historyList.length){b=historyList.pop();burst=null;refresh()}}
