@@ -402,12 +402,20 @@ function complete(){
 }
 function menu(){
  if(anim)return
- dialog.innerHTML='<h2>Stillwater</h2><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><button class=primary>Back to game</button>'
+ dialog.innerHTML='<h2>Stillwater</h2><small>Version 1.7</small><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><button class=primary>Back to game</button>'
  for(let i=1;i<=120;i++){let el=document.createElement('button');el.textContent=i+(done.includes(i)?' ✓':'');if(i===level)el.className='primary';el.onclick=()=>start(i);$('#levels').append(el)}
  dialog.lastChild.onclick=()=>won(b)?complete():dialog.close();dialog.showModal();$('#levels .primary').scrollIntoView({block:'nearest'})
 }
 $('#menu').onclick=menu;dialog.oncancel=e=>{if(won(b))e.preventDefault()}
 if(!b)b=generate(level).b
 refresh();theme();onresize=layout;requestAnimationFrame(frame);if(won(b))complete()
-if(location.protocol!=='file:'&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js')
+if(location.protocol!=='file:'&&'serviceWorker'in navigator){
+ const workers=navigator.serviceWorker
+ workers.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})
+ // A forced reload can bypass the worker entirely. Refresh its offline copy too.
+ const nav=performance.getEntriesByType('navigation')[0]
+ if(nav?.type==='reload'&&!nav.workerStart){
+  workers.ready.then(reg=>reg.active?.postMessage('refresh-offline'))
+ }
+}
 </script></body></html>
