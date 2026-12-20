@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f6ef">
+<title>Games &amp; Apps</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f6ef;color:#153e39;font:16px/1.55 system-ui,sans-serif}
+main{width:min(92%,1000px);margin:0 auto;padding:clamp(32px,8vh,88px) 0}
+h1,h2{font:normal clamp(46px,8vw,86px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:0}
+h1{margin-bottom:36px}
+h2{font-size:clamp(42px,6vw,68px);margin-top:12px}
+article{display:grid;grid-template-columns:1fr 1fr;border-radius:32px;overflow:hidden;background:#e1eee7;margin:24px 0}
+section{padding:clamp(26px,5vw,66px);align-self:center}
+small{font-weight:650;letter-spacing:.15em;text-transform:uppercase;font-size:11px}
+p{max-width:32ch;margin:18px 0 28px}
+figure{margin:0;position:relative;overflow:hidden;background:linear-gradient(145deg,#8fcfc9,#387b78);min-height:410px}
+img{position:absolute;width:43%;border:5px solid #183f41;border-radius:12% / 6%;box-shadow:0 14px 36px #10373c55;transform:rotate(8deg);left:51%;top:-14%}
+img+img{left:10%;top:10%;transform:rotate(-8deg)}
+a{color:inherit;text-underline-offset:4px}
+.play{display:inline-block;padding:13px 24px;background:#154f49;color:white;text-decoration:none;border-radius:30px;font-weight:600;margin:0 16px 12px 0}
+.play:hover{background:#267069}
+footer{font-size:14px;color:#4a6862}
+@media(max-width:720px){
+article{grid-template-columns:1fr}
+figure{grid-row:1;min-height:0;height:clamp(200px,61vw,310px)}
+img{top:-38%}
+h1{margin-bottom:24px}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Games &amp; Apps</h1>
+<article>
+<section>
+<small>Puzzle game · 120 levels</small>
+<h2>Stillwater</h2>
+<p>Pour one color at a time until every tube holds a single shade. Take your time by the lake, in daylight or under the stars.</p>
+<a class="play" href="./stillwater/">Play Stillwater &nbsp; →</a>
+<a href="./stillwater/index.html" download="Stillwater.html">Download HTML</a>
+</section>
+<figure><img src="night.png" alt="Stillwater under a starry sky"><img src="day.png" alt="Six glass tubes of layered colors above a mountain lake"></figure>
+</article>
+<!-- Add another article here for each new game or app. -->
+<footer>More games and apps will appear here as they’re released.</footer>
+</main>
+</body>
+</html>
