@@ -269,6 +269,30 @@ function cork(x,y,age){
  c.beginPath();c.ellipse(0,0,30,5,0,.12,Math.PI-.12);c.strokeStyle='#ffffffad';c.lineWidth=2;c.stroke()
  c.restore()
 }
+let resetTime=null
+const resetStar=new Path2D('M0 -12 Q1 -1 8 0 Q1 1 0 12 Q-1 1 -8 0 Q-1 -1 0 -12')
+function drawReset(t){
+ const u=clamp((t-resetTime)/780)
+ if(u===1||reduced.matches){resetTime=null;return}
+ c.save()
+ pos.forEach(({x,y},i)=>{
+  c.save();c.translate(x,y+80*S);c.scale(S,S)
+  c.globalAlpha=.85*(1-ease(clamp(u*2.4)))
+  c.scale(1,1.75);glow(0,0,85,'#fffbeaff');c.scale(1,1/1.75)
+  for(let k=0;k<8;k++){
+   const a=k*Math.PI/4+i*2.4,v=clamp((u-(k%3)*.07)/.86)
+   const shine=Math.sin(Math.PI*v),distance=1-(1-v)**3
+   c.save()
+   c.translate(Math.cos(a)*(18+33*distance),Math.sin(a)*(42+48*distance)-20*v)
+   c.rotate(v*.85);c.scale(shine,shine)
+   c.globalAlpha=shine
+   glow(0,0,18,'#ffbf54de')
+   c.fillStyle=k%2?'#fff':'#ffe59a';c.fill(resetStar);c.restore()
+  }
+  c.restore()
+ })
+ c.restore()
+}
 function frame(t){
  c.drawImage(scene,0,0,W,H)
  let p=anim?clamp((t-anim.t)/anim.duration):0,f=ease(clamp((p-.3)/.42))
@@ -309,6 +333,7 @@ function frame(t){
  }
  c.restore();if(u>1)burst=null
  }
+ if(resetTime!==null)drawReset(t)
  if(reward&&t>=reward.t)drawReward(t)
  requestAnimationFrame(frame)
 }
@@ -331,10 +356,14 @@ function choose(j){
  if(!legal(b,i,j)){say(topOf(b[i])===topOf(b[j])?'The whole band needs room.':'The top colors must match.');return}
  selected=-1;anim={i,j,n:run(b[i]),t:performance.now(),duration:reduced.matches?90:970}
 }
-function start(n){dialog.close();level=n;b=generate(n).b;historyList=[];burst=null;refresh()}
+function start(n){resetTime=null;dialog.close();level=n;b=generate(n).b;historyList=[];burst=null;refresh()}
 function theme(){document.body.classList.toggle('dark',dark);icon('theme',dark?'sun':'moon');document.querySelector('meta[name=theme-color]').content=dark?'#101c39':'#bde7ea';layout(true);save()}
 $('#theme').onclick=()=>{dark=!dark;theme()}
-$('#reset').onclick=()=>{if(!anim)start(level)}
+$('#reset').onclick=()=>{
+ if(anim||resetTime!==null)return
+ start(level)
+ if(!reduced.matches)resetTime=performance.now()
+}
 $('#undo').onclick=()=>{if(!anim&&historyList.length){b=historyList.pop();burst=null;refresh()}}
 function solve(state,seen=new Set()){
  if(won(state))return []
