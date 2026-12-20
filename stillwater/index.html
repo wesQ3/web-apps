@@ -12,6 +12,8 @@ button:active{transform:scale(.93)}button:disabled{opacity:.46}
 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 h1,h2{font:normal 36px Georgia,serif;margin:0 0 4px}
 small{font-weight:600;letter-spacing:2.5px;font-size:11px;text-transform:uppercase}
+header small{letter-spacing:1.2px}
+@media(max-width:360px){header small{letter-spacing:.5px;font-size:10px}}
 #board{width:100%;flex:1;position:relative;margin:2vh 0}
 #board button{position:absolute;border:none;border-radius:16px;background:none;box-shadow:none}
 #message{text-align:center;min-height:32px;margin-bottom:8px;background:var(--paper);border-radius:22px;padding:6px 14px;font-size:14px;font-weight:500;text-shadow:0 0 7px var(--paper)}
@@ -55,6 +57,12 @@ function generate(level){
  }
  }
  return best
+}
+
+// Matching pours erase at most one color boundary. Each reverse step in
+// generate creates exactly one, so its solution attains this lower bound.
+function minimumMoves(initial){
+ return initial.reduce((sum,a)=>sum+a.filter((v,i)=>i>0&&v!==a[i-1]).length,0)
 }
 
 const $=s=>document.querySelector(s),canvas=$('canvas'),c=canvas.getContext('2d'),board=$('#board'),dialog=$('dialog')
@@ -338,9 +346,12 @@ function frame(t){
  requestAnimationFrame(frame)
 }
 function say(s){$('#message').textContent=s}
+function moveSummary(){
+ return historyList.length+(historyList.length===1?' move':' moves')+' · Minimum '+minimumMoves(historyList[0]||b)
+}
 function refresh(){
  sealing=null;selected=guide=-1
- $('h1').textContent='Level '+level;$('small').textContent=historyList.length+(historyList.length===1?" move":" moves")
+ $('h1').textContent='Level '+level;$('small').textContent=moveSummary()
  $('#undo').disabled=!historyList.length
  say(won(b)?'Beautifully sorted':level===1?'Tap a tube, then a matching color.':'Match the top colors.')
  board.replaceChildren()
@@ -365,15 +376,19 @@ $('#reset').onclick=()=>{
  if(!reduced.matches)resetTime=performance.now()
 }
 $('#undo').onclick=()=>{if(!anim&&historyList.length){b=historyList.pop();burst=null;refresh()}}
-function solve(state,seen=new Set()){
+function solve(state){
+ // Try boundary-removing pours first for an optimal hint.
+ return search(state,true)||search(state,false)
+}
+function search(state,optimal,seen=new Set()){
  if(won(state))return []
  let key=state.map(a=>a.join('')).sort().join('/')
  if(seen.has(key)||seen.size>15000)return null
  seen.add(key)
  for(let i=0;i<state.length;i++)for(let j=0;j<state.length;j++){
- if(!legal(state,i,j))continue
+ if((optimal&&pure(state[i]))||!legal(state,i,j))continue
  let next=state.map(a=>a.slice());move(next,i,j)
- let rest=solve(next,seen);if(rest)return [[i,j],...rest]
+ let rest=search(next,optimal,seen);if(rest)return [[i,j],...rest]
  }
  return null
 }
@@ -382,7 +397,7 @@ $('#hint').onclick=()=>{
  let path=solve(b);if(path){[selected,guide]=path[0];say('Pour tube '+(selected+1)+' into '+(guide+1)+'.')}else{selected=guide=-1;say('Try undoing a move.')}
 }
 function complete(){
- dialog.innerHTML='<h2>Level complete</h2><p>'+historyList.length+' pours · '+done.length+' of 120 levels sorted</p><button class=primary>'+(level===120?'Play again':'Next level')+'</button><button class=primary>Levels</button>'
+ dialog.innerHTML='<h2>Level complete</h2><p>'+moveSummary()+'<br>'+done.length+' of 120 levels sorted</p><button class=primary>'+(level===120?'Play again':'Next level')+'</button><button class=primary>Levels</button>'
  dialog.querySelector('button').onclick=()=>start(level%120+1);dialog.lastChild.onclick=menu;dialog.showModal()
 }
 function menu(){
