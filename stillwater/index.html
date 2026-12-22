@@ -186,6 +186,7 @@ function finishReward(){
  if(!dialog.open&&won(b))complete()
 }
 document.addEventListener('click',e=>{
+ if(sealing?.final){e.stopPropagation();return}
  if(reward){e.stopPropagation();finishReward()}
 },true)
 function glow(x,y,r,color){
@@ -304,12 +305,17 @@ function drawReset(t){
 function frame(t){
  c.drawImage(scene,0,0,W,H)
  let p=anim?clamp((t-anim.t)/anim.duration):0,f=ease(clamp((p-.3)/.42))
+ const solved=won(b)
  pos.forEach(({x,y},i)=>{
  oval(x,y+175*S,35*S,5*S,'#18445622')
  if(anim&&anim.i===i)return
  let a=b[i],sel=selected===i,receiving=anim&&anim.j===i
  tube(receiving?a.concat(Array(anim.n).fill(topOf(a))):a,x,y-(sel?15*S:0),0,a.length+(receiving?f*anim.n:0),sel||guide===i,receiving?4*Math.sin(f*Math.PI):.65,t)
- if(locked(a))cork(x,y,sealing?.ids.includes(i)?t-sealing.t:500)
+ if(solved||locked(a)){
+  const order=sealing?sealing.ids.indexOf(i):-1
+  const age=order<0?500:t-sealing.t-order*sealing.step
+  if(age>=0)cork(x,y,age)
+ }
  if(sel||guide===i){let d=y-37*S+3*Math.sin(t*.005);line([[x-7,d-5],[x,d],[x+7,d-5]],dark?'white':'#236260',3)}
  })
  if(anim){
@@ -324,13 +330,26 @@ function frame(t){
  }
  tube(a,x,y,angle,amount,false,0,t)
  if(p===1){historyList.push(b.map(a=>a.slice()));move(b,i,j);anim=null;refresh()
- let ids=[i,j].filter(k=>locked(b[k]))
- if(ids.length&&!reduced.matches)sealing={t,ids}
- if(locked(b[j])&&!reduced.matches)burst={t:t+240,j}
- if(won(b)){if(!done.includes(level))done.push(level);save();celebrate(t+(ids.length?430:0))}
+ const final=won(b)
+ // Only newly sealed tubes animate. Keep existing corks in place.
+ const ids=final?b.map((_,k)=>k).filter(k=>!locked(historyList.at(-1)[k])):[i,j].filter(k=>locked(b[k]))
+ const step=final?70:0
+ if(ids.length&&!reduced.matches){
+  sealing={t,ids,step,final,end:t+430+step*(ids.length-1)+(final?150:0)}
+ }
+ if(locked(b[j])&&!reduced.matches)burst={t:t+240+step*ids.indexOf(j),j}
+ if(final){
+  if(!done.includes(level))done.push(level)
+  save()
+  if(!sealing)celebrate(t)
  }
  }
- if(sealing&&t-sealing.t>=430)sealing=null
+ }
+ if(sealing&&t>=sealing.end){
+  const final=sealing.final
+  sealing=null
+  if(final)celebrate(t)
+ }
  if(burst&&t>=burst.t){
  let u=(t-burst.t)/1350,{x,y}=pos[burst.j]
  c.save();c.globalAlpha=clamp(1-u*u)
@@ -355,7 +374,7 @@ function refresh(){
  $('#undo').disabled=!historyList.length
  say(won(b)?'Beautifully sorted':level===1?'Tap a tube, then a matching color.':'Match the top colors.')
  board.replaceChildren()
- b.forEach((a,i)=>{let el=document.createElement('button');el.ariaLabel='Tube '+(i+1)+', bottom to top '+(a.map(k=>names[k]).join(', ')||'empty');if(locked(a)){el.ariaLabel+=', corked';el.setAttribute('aria-disabled','true')}el.onclick=()=>choose(i);board.append(el)})
+ b.forEach((a,i)=>{let el=document.createElement('button');el.ariaLabel='Tube '+(i+1)+', bottom to top '+(a.map(k=>names[k]).join(', ')||'empty');if(won(b)||locked(a)){el.ariaLabel+=', corked';el.setAttribute('aria-disabled','true')}el.onclick=()=>choose(i);board.append(el)})
  layout();save()
 }
 function choose(j){
@@ -402,7 +421,7 @@ function complete(){
 }
 function menu(){
  if(anim)return
- dialog.innerHTML='<h2>Stillwater</h2><small>Version 1.7</small><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><button class=primary>Back to game</button>'
+ dialog.innerHTML='<h2>Stillwater</h2><small>Version 1.8</small><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><button class=primary>Back to game</button>'
  for(let i=1;i<=120;i++){let el=document.createElement('button');el.textContent=i+(done.includes(i)?' ✓':'');if(i===level)el.className='primary';el.onclick=()=>start(i);$('#levels').append(el)}
  dialog.lastChild.onclick=()=>won(b)?complete():dialog.close();dialog.showModal();$('#levels .primary').scrollIntoView({block:'nearest'})
 }
