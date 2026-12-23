@@ -184,7 +184,7 @@ const pictures = {}   // replacement art, by room id
 // The still picture for a room. Extra details (gem colour, wonder kind) pick a variant.
 export function roomArt(id, extra = {}) {
   const key = id + (id === 'wonder' ? extra.kind || 0 : '') + (id === 'gemmine' ? extra.hue ?? '' : '')
-  if (pictures[key] || pictures[id]) return pictures[key] || pictures[id]
+  if (!extra.plain && (pictures[key] || pictures[id])) return pictures[key] || pictures[id]
   let c = cache.get(key)
   if (c) return c
   const r = ROOMS[id] || { w: 4, h: 1 }
@@ -197,12 +197,16 @@ export function roomArt(id, extra = {}) {
   cache.set(key, c)
   return c
 }
+export const isPicture = id => !!pictures[id]
+// Finished art is listed in art/manifest.json. Art still being tried out on the art bench lives in this browser only.
 export async function loadPictures(done) {
+  const load = list => Promise.all(Object.entries(list).map(([id, src]) => new Promise(ok => { const i = new Image(); i.onload = () => { pictures[id] = i; ok() }; i.onerror = ok; i.src = src })))
   try {
     const m = await (await fetch('art/manifest.json')).json()
-    await Promise.all(Object.entries(m.rooms || {}).map(([id, file]) => new Promise(ok => { const i = new Image(); i.onload = () => { pictures[id] = i; ok() }; i.onerror = ok; i.src = 'art/' + file })))
-    if (Object.keys(pictures).length) done?.()
+    await load(Object.fromEntries(Object.entries(m.rooms || {}).map(([id, f]) => [id, 'art/' + f])))
   } catch { /* the painted placeholders are always there */ }
+  try { await load(JSON.parse(localStorage.getItem('mountainhome-art') || '{}')) } catch { /* nothing on trial */ }
+  if (Object.keys(pictures).length) done?.()
 }
 export const gearArt = () => P.gear()
 export const lanternArt = () => P.lantern()

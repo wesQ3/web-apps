@@ -1,6 +1,6 @@
 // Draws the mountain. World units are art pixels: 16 per tile, 32 per level; the surface is level 0.
 import { W, D, GATE, ROOMS, SHAFTS, CRANK_REACH, stratumAt } from './data.js'
-import { TILE, LEVEL, FLOOR, GEMS, canvas, roomArt, gearSpots, gearArt, propArt, drawDwarf, drawShaftCell, drawFlight, drawCar, drawWheel, drawSails, rockCell, tunnelCell } from './art.js'
+import { TILE, LEVEL, FLOOR, GEMS, canvas, roomArt, isPicture, gearSpots, gearArt, propArt, drawDwarf, drawShaftCell, drawFlight, drawCar, drawWheel, drawSails, rockCell, tunnelCell } from './art.js'
 
 const CW = 8, CH = 4   // tiles and levels per cached chunk of rock
 const SKY = 300
@@ -247,9 +247,9 @@ export class View {
     if (r.type === 'windmill') return r.broken ? 0 : drawSails(g, X + 24, Y + 16, t * sim.wind * 1.6)
     if (r.type === 'wheel') drawWheel(g, X + 32, Y + 15, r.broken ? 0 : t * 1.5)
     const spin = on && (busy || !k.jobs) ? t * 2 : 0
-    for (const [a, b] of gearSpots[r.type] || []) { const c = gearArt(); if (spin % 1 > .5) { g.save(); g.translate(X + a, Y + b); g.rotate(Math.PI / 8); g.drawImage(c, -7, -7); g.restore() } else g.drawImage(c, X + a - 7, Y + b - 7) }
+    for (const [a, b] of !isPicture(r.type) && gearSpots[r.type] || []) { const c = gearArt(); if (spin % 1 > .5) { g.save(); g.translate(X + a, Y + b); g.rotate(Math.PI / 8); g.drawImage(c, -7, -7); g.restore() } else g.drawImage(c, X + a - 7, Y + b - 7) }
     const px = (a, b, ww, hh, c) => { g.fillStyle = c; g.fillRect(X + (a | 0), Y + (b | 0), ww, hh) }
-    if (on) switch (r.type) {
+    if (on && !isPicture(r.type)) switch (r.type) {
       case 'kitchen': if (busy) { px(7 + Math.sin(t * 8) * 1.5, 17, 5, 3, '#ffd257'); this.puff(px, t, 9, 3, '#d8d4cc') } break
       case 'forge': px(9 + Math.sin(t * 9) * 2, 13, 6, 5, '#ffe27a'); if (busy && t * 1.6 % 1 < .2) for (let i = 0; i < 4; i++) px(32 + hash(i, t * 9 | 0) % 14, 12 + hash(i, t * 5 | 0) % 6, 1, 1, '#ffd257'); break
       case 'magma': px(34 + Math.sin(t * 7) * 2, 13, 6, 6, '#ffe27a'); this.puff(px, t, 40, 6, '#ffb03a'); break

@@ -121,7 +121,9 @@ function suggest(cx, cy) {
   else { tool.x = Math.max(0, Math.min(W - i.w, Math.round(cx - i.w / 2))); tool.y = surface ? 0 : Math.max(1, Math.round(cy)) }
 }
 function suggestShaft() {
-  const at = Math.round(view.x / 16)
+  // A crankshaft is most use beside something that turns it.
+  const mill = tool.id === 'crank' && [...sim.rooms.values()].find(r => ROOMS[r.type].gen && r.net < 0)
+  const at = mill ? mill.x + mill.w : Math.round(view.x / 16)
   // Keep the front gate in view: its arch takes the tiles either side of GATE.
   for (let r = 0; r < W; r++) for (const x of [at + r, at - r]) if ((x + tool.i.w <= GATE - 1 || x >= GATE + 7) && sim.checkShaft(tool.id, x, 0, tool.len).ok) { tool.x = x; tool.y = 0; return }
   tool.x = GATE; tool.y = 0

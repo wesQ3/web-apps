@@ -97,7 +97,7 @@ dialog table{width:100%;border-collapse:collapse;font-size:13.5px}dialog td{padd
 dialog ul{margin:0;padding:0;list-style:none}dialog li{padding:4px 0 4px 24px;position:relative;line-height:1.4}dialog li::before{content:"";position:absolute;left:2px;top:8px;width:11px;height:11px;border:2px solid var(--dim)}dialog li.done::before{background:var(--good);border-color:var(--good)}
 dialog .log{font-size:13px;color:var(--dim)}dialog .log p{border-top:1px solid #3a2e28;padding-top:6px}dialog .log b{color:var(--text)}
 .good{color:var(--good)}.badt{color:var(--bad)}
-@media(max-width:374px){#speed button{width:30px}#colony b,#money b{font-size:14px}}
+@media(max-width:374px){#speed button{width:27px}header{padding-inline:5px}#colony b,#money b{font-size:14px}}
 @media(min-width:721px){#dock{border:2px solid #120d0b;border-bottom:0}header{max-width:720px;margin:auto}#side,#toasts{max-width:720px;margin-inline:auto}}
 @media(max-height:460px){#cards .pic{display:none}#cards b{height:auto;white-space:nowrap}#tabs button{height:42px;flex-direction:row;align-items:center;padding:0}#title>div{margin-bottom:0}#sheet{max-height:60vh}#toasts button:nth-child(n+2){display:none}}
 @media(prefers-reduced-motion:reduce){#toasts button{animation:none}}
