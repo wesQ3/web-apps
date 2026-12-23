@@ -1,0 +1,1 @@
+{"name":"Mountainhome","short_name":"Mountainhome","description":"Build a dwarven colony down into the mountain.","display":"standalone","orientation":"any","start_url":"./","scope":"./","theme_color":"#1b1513","background_color":"#1b1513","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"small.png","sizes":"192x192","type":"image/png"}]}

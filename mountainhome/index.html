@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1513">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Mountainhome</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="small.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="titled">
+<canvas id="map" aria-label="The mountain"></canvas>
+
+<div id="hud">
+  <header>
+    <button id="colony"><b></b><span></span></button>
+    <div id="money"><b></b><span></span></div>
+    <div id="speed" role="group" aria-label="Game speed">
+      <button data-speed="0" aria-label="Pause"><i class="pause"></i></button><button data-speed="1" aria-label="Normal speed"><i class="play"></i></button><button data-speed="3" aria-label="Fast"><i class="play"></i><i class="play"></i></button><button data-speed="8" aria-label="Fastest"><i class="play"></i><i class="play"></i><i class="play"></i></button>
+    </div>
+  </header>
+  <div id="side">
+    <button id="demand" aria-label="Demand"></button>
+    <button id="goal"></button>
+  </div>
+  <div id="toasts" role="status" aria-live="polite"></div>
+</div>
+
+<div id="dock">
+  <section id="sheet" hidden></section>
+  <section id="placing" hidden></section>
+  <section id="cards" hidden></section>
+  <nav id="tabs"></nav>
+</div>
+
+<main id="title">
+  <div>
+    <h1>Mountainhome</h1>
+    <p>Dig down. Move in. Mind the lifts.</p>
+    <form id="found">
+      <label for="name">Name your colony</label>
+      <input id="name" value="Gaterim" maxlength="18" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go">
+      <button class="gold">Strike the earth!</button>
+    </form>
+    <button id="resume" class="gold" hidden></button>
+    <button id="fresh" class="plain" hidden>Found a new colony</button>
+  </div>
+</main>
+<dialog id="dialog"></dialog>
+<script type="module" src="main.js"></script>
+</body>
+</html>
