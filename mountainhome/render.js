@@ -115,6 +115,8 @@ export class View {
     for (const r of sim.rooms.values()) if (see(r.x, r.y, r.w, r.type === 'windmill' ? 3 : r.h)) this.room(g, sim, r, t, asleep.get(r.id) || 0, night)
     for (const s of sim.shafts.values()) if (see(s.x, s.y1, s.w, s.y1 - s.y0 + 1)) this.shaft(g, sim, s, t, T, B)
     this.folk(g, sim, t, L, T, R, B)
+    this.cats(g, sim, t, see)
+    if (T < 0) { this.weather(g, sim, t, z); g.setTransform(z, 0, 0, z, ox, oy) }
     for (const s of sim.shafts.values()) if (s.cars.length && see(s.x, s.y1, s.w, s.y1 - s.y0 + 1)) for (const c of s.cars) drawCar(g, s.kind, s.x * TILE, Math.round(c.y * LEVEL * z) / z, true)
     if (this.lens) this.drawLens(g, sim, see)
     this.marks(g, sim, t, see)
@@ -175,6 +177,31 @@ export class View {
       q(0, 4, 40, 18, '#241d1c'); q(1, 5, 38, 11, '#f1e6cc'); q(1, 5, 38, 2, '#ffffff'); q(1, 16, 38, 5, '#8a5a2b'); for (const a of [6, 27]) { q(a, 18, 9, 9, '#241d1c'); q(a + 2, 20, 5, 5, '#b07a3c') }
       q(46, 12, 20, 12, '#241d1c'); q(47, 13, 18, 9, '#7a5638'); q(62, 7, 9, 9, '#241d1c'); q(63, 8, 7, 7, '#8f6846'); q(69, 5, 2, 3, '#f1e6cc'); q(49, 22, 3, 6, '#5d3a1a'); q(60, 22, 3, 6, '#5d3a1a')
       drawDwarf(g, 'merchant', w + 78, 12, true)
+    }
+  }
+  weather(g, sim, t, z) {
+    if (!sim.wet) return
+    const snow = sim.day % 12 >= 9, ground = Math.round(this.h / 2 - this.y * z) + 27 * z
+    if (ground < 0) return
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.fillStyle = '#20283a55'; g.fillRect(0, 0, this.w, ground)
+    g.fillStyle = snow ? '#ffffffd0' : '#b8d8f0a0'
+    const n = 110, span = Math.max(ground, 1)
+    for (let i = 0; i < n; i++) {
+      const v = snow ? 26 + hash(i, 1) % 20 : 260 + hash(i, 1) % 80
+      const y = (hash(i, 2) % 5000 + t * v * z) % (260 * z), x = (hash(i, 3) % 9000 + (snow ? Math.sin(t + i) * 8 : -y * .15)) % this.w
+      if (ground - 260 * z + y < span) g.fillRect(x, ground - 260 * z + y, z, snow ? z : 5 * z)
+    }
+  }
+  cats(g, sim, t, see) {
+    const n = Math.min(8, sim.flags.cats || 0), rooms = n ? [...sim.rooms.values()].filter(r => r.y > 0 && r.build <= 0) : []
+    for (let i = 0; i < n && rooms.length; i++) {
+      const r = rooms[(i * 13 + sim.day * (i + 3)) % rooms.length]
+      if (!see(r.x, r.y, r.w, r.h)) continue
+      const w = r.w * 16 - 20, p = (t * 7 + i * 31) % (w * 2 + 80), sit = p > w * 2, a = sit ? 0 : p < w ? p : w * 2 - p, back = p >= w
+      const X = Math.round(r.x * 16 + 5 + a), Y = r.y * 32 + 21, c = ['#d98a3a', '#3a3436', '#d8d2c8', '#8d8883'][i % 4], q = (x, y, ww, h, k) => { g.fillStyle = k; g.fillRect(X + (back ? 9 - x - ww : x), Y + y, ww, h) }
+      if (sit) { q(1, 0, 6, 7, '#241d1c'); q(2, 1, 4, 6, c); q(2, -1, 1, 2, c); q(5, -1, 1, 2, c); q(5, 2, 1, 1, '#c8e86a') }
+      else { q(0, 1, 10, 5, '#241d1c'); q(1, 3, 6, 2, c); q(6, 1, 3, 3, c); q(6, 0, 1, 1, c); q(8, 0, 1, 1, c); q(0, 0, 1, 4, c); q(Math.sin(t * 12) > 0 ? 2 : 1, 5, 1, 2, c); q(Math.sin(t * 12) > 0 ? 5 : 6, 5, 1, 2, c); q(8, 2, 1, 1, '#c8e86a') }
     }
   }
   tree(g, x, season, kind) {
@@ -283,6 +310,7 @@ export class View {
       }
       if (d.st === 'wait') { const w = sim.t - d.since; tint = w > 25 ? 'red' : w > 11 ? 'pink' : ''; up = w > 25 ? Math.abs(Math.sin(t * 16 + d.id)) * 1.5 : 0 }
       drawDwarf(g, spr, Math.round(X * z) / z, Math.round((Y - up) * z) / z, left, tint)
+      if (d.pet) { g.fillStyle = '#ffe27a'; g.fillRect(X + 7, Y - 4, 2, 2); g.fillRect(X + 5, Y - 6, 2, 2); g.fillRect(X + 9, Y - 6, 2, 2) }
       if (d.kind === 'vip') { g.fillStyle = '#241d1c'; g.fillRect(X + 4, Y - 7, 8, 6); g.fillStyle = '#ffe27a'; g.fillRect(X + 5, Y - 6, 6, 2); g.fillRect(X + 7, Y - 6, 2, 4) }
     }
   }

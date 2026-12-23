@@ -55,7 +55,7 @@ const icons = {}
 const icon = (n, ...a) => icons[n + a] ||= propArt(n, ...a).toDataURL()
 function hud() {
   const pop = sim.pop, h = Math.floor(sim.hour), mood = sim.mood
-  set($('#colony'), `<b>${esc(sim.name)}</b><span>${RANKS[sim.rank].name} · ${pop} ${pop === 1 ? 'dwarf' : 'dwarves'}</span>`)
+  set($('#colony'), `<b>${esc(sim.name)}</b><span>${RANKS[sim.rank].name}, pop. ${pop}</span>`)
   set($('#money'), `<b class="${sim.money < 0 ? 'debt' : ''}">${money(sim.money)}</b><span>${MONTHS[sim.day % 12]}, yr ${1 + Math.floor(sim.day / 12)} · ${String(h).padStart(2, '0')}:${String(Math.floor(sim.hour * 6 % 6)).padEnd(2, '0')}</span>`)
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', +b.dataset.speed === speed))
   const bar = (v, img) => { const p = Math.max(-50, Math.min(50, v / 2)); return `<div><u><s style="background:${v > 0 ? '#8cd46a' : '#e2704a'};height:${Math.abs(p).toFixed(0)}%;${p > 0 ? 'bottom:50%' : 'top:50%'}"></s></u><img class="px" src="${img}" alt=""></div>` }
@@ -216,7 +216,7 @@ function inspect() {
     return set(el, `${close}<div class="top"><img class="px" src="${face(d.spr)}" alt="" style="width:40px"><div><h2>${esc(d.name)}</h2><p>${who}. ${doing}.</p></div></div>
       <div class="facts">${d.kind === 'res' ? fact('Mood', Math.round(d.mood)) + fact('Food', Math.round(d.food)) + fact('Drink', Math.round(d.drink)) + fact('Fun', Math.round(d.fun)) : ''}${fact('Stress', Math.round(d.stress))}</div>
       ${d.thoughts.length ? `<p>Lately, they ${d.thoughts.slice(0, 3).map(t => esc(t.text)).join(', ')}.</p>` : ''}
-      <div class="acts"><button class="btn small ${view.focus?.follow ? 'sel' : ''}" data-do="follow">Follow</button>${home ? `<button class="btn small" data-room="${home.id}">Home</button>` : ''}${job ? `<button class="btn small" data-room="${job.id}">Workplace</button>` : ''}</div>`)
+      <div class="acts">${d.kind === 'res' ? '<button class="btn small" data-do="name">Name</button>' : ''}<button class="btn small ${view.focus?.follow ? 'sel' : ''}" data-do="follow">Follow</button>${home ? `<button class="btn small" data-room="${home.id}">Home</button>` : ''}${job ? `<button class="btn small" data-room="${job.id}">Workplace</button>` : ''}</div>`)
   }
   const s = sim.shafts.get(picked.id)
   if (s) {
@@ -256,6 +256,7 @@ function inspect() {
   const woe = r.fire > 0 ? 'It is on fire!' : r.broken ? 'Wrecked. Repair it to reopen.' : r.cut ? 'Dwarves cannot reach this. Join it to stairs or a lift.' : r.vermin ? 'Rats! Send a Chamber Crew.' : r.dirty ? 'Waiting to be cleaned by a Chamber Crew.' : k.power && r.net < 0 ? 'No crankshaft within 14 tiles on this level.' : k.power && sim.powered(r) < .35 ? 'Not enough power on this drive train.' : k.gen && r.net < 0 ? 'No crankshaft nearby, so its power goes nowhere.' : k.jobs && !r.staff.length && r.build <= 0 ? 'No workers yet. Add homes to attract more dwarves.' : r.idle === 'supplies' ? `Out of ${k.use[0]}.` : r.idle === 'full' ? 'The stockpile is full.' : r.loud ? 'Noisy neighbours are spoiling everyone\'s sleep.' : ''
   set(el, `${close}<div class="top"><img class="px" src="${thumb(r.type)}" alt=""><div><h2>${r.type === 'wonder' ? WONDERS[r.kind].name : k.name}${r.y ? ` · level ${r.y}` : ''}</h2>${woe ? `<p class="bad">${woe}</p>` : `<p>${k.text}</p>`}</div></div>
     ${f.length ? `<div class="facts">${f.join('')}</div>` : ''}${v !== null ? bar(v) : ''}${peopleRow([...r.tenants, ...r.staff])}
+    ${r.play ? `<p style="margin-top:8px">Now showing: <b style="color:var(--text)">${esc(r.play.title)}</b>. ${sim.freshness(r) > .9 ? 'The crowds love it.' : sim.freshness(r) > .55 ? 'Audiences are thinning.' : 'Everyone has seen it.'}</p><div class="acts"><button class="btn small gold" data-do="play" ${sim.money < 900 ? 'disabled' : ''}>Commission a new play · ${money(900)}</button></div>` : ''}
     ${k.beds || k.guests || k.price ? `<div class="acts"><label>${k.beds ? 'Rent' : 'Prices'}</label>${['Low', 'Fair', 'High'].map((n, i) => `<button class="btn small ${r.rent === i ? 'sel' : ''}" data-rent="${i}">${n}</button>`).join('')}</div>` : ''}
     <div class="acts">${r.broken ? `<button class="btn small gold" data-do="repair">Repair · ${money(sim.repairCost(r))}</button>` : ''}${r.type === 'wonder' ? '' : scrap(r)}</div>`)
 }
@@ -264,12 +265,13 @@ function inspect() {
 function ledger() {
   const n = RANKS[sim.rank + 1], y = sim.yesterday, st = sim.stock
   const label = { hospital: 'Hospital' }
-  const net = y.rent + y.inn + y.trade + y.fun + y.export + y.upkeep + y.imports
-  dialog(`<h2>${esc(sim.name)}</h2><p>${RANKS[sim.rank].name} of ${sim.pop} dwarves. ${SEASONS[Math.floor(sim.day % 12 / 3)]}, year ${1 + Math.floor(sim.day / 12)}. Average mood ${Math.round(sim.mood)}.</p>
+  const net = y.rent + y.inn + y.trade + y.fun + y.export + y.upkeep + y.imports + (y.tithe || 0)
+  dialog(`<h2>${esc(sim.name)}</h2><p>${RANKS[sim.rank].name} of ${sim.pop} dwarves. ${SEASONS[Math.floor(sim.day % 12 / 3)]}, year ${1 + Math.floor(sim.day / 12)}. Average mood ${Math.round(sim.mood)}.${sim.wet ? ' Foul weather is keeping some visitors away.' : ''}</p>
     ${n ? `<h3>To become a ${n.name}</h3><ul><li class="${sim.pop >= n.pop ? 'done' : ''}">${n.pop} dwarves (now ${sim.pop})</li>${n.needs.map(([k, t]) => `<li class="${sim.needsMet(k) ? 'done' : ''}">${t[0].toUpperCase() + t.slice(1)}</li>`).join('')}</ul>` : '<h3>The monarch sits in your deepest hall. Dig on!</h3>'}
     <h3>Stockpiles</h3><table>${[['Food', st.food], ['Ale', st.ale], ['Stone', st.stone], ['Gems', st.gems], ['Crafts', st.goods]].map(([a, b]) => `<tr><td>${a}<td>${Math.floor(b)}`).join('')}</table>
-    <h3>Yesterday's books</h3><table>${[['Rent', y.rent], ['Inn rooms', y.inn], ['Food, drink and market', y.trade], ['Leisure', y.fun], ['Crafts sold to caravans', y.export], ['Imported supplies', y.imports], ['Wages and upkeep', y.upkeep]].map(([a, b]) => `<tr><td>${a}<td>${money(b)}`).join('')}<tr><td><b>Total</b><td><b class="${net < 0 ? 'badt' : 'good'}">${money(net)}</b></table>
+    <h3>Yesterday's books</h3><table>${[['Rent', y.rent], ['Inn rooms', y.inn], ['Food, drink and market', y.trade], ['Leisure', y.fun], ['Crafts sold to caravans', y.export], ['Imported supplies', y.imports], ['Wages and upkeep', y.upkeep], ...(y.tithe ? [['The Crown\'s tithe', y.tithe]] : [])].map(([a, b]) => `<tr><td>${a}<td>${money(b)}`).join('')}<tr><td><b>Total</b><td><b class="${net < 0 ? 'badt' : 'good'}">${money(net)}</b></table>
     <h3>People</h3><table><tr><td>Looking for work<td>${sim.idlers()}<tr><td>Open jobs<td>${sim.openJobs()}<tr><td>Empty beds<td>${sim.vacancies().length}<tr><td>Visitors yesterday<td>${y.visitors}<tr><td>Militia<td>${sim.militia()}<tr><td>Power used / made<td>${Math.round(sim.power.demand)} / ${Math.round(sim.power.supply)}</table>
+    ${sim.dwarves.some(d => d.pet) ? `<h3>Dwarves you named</h3><div class="people">${sim.dwarves.filter(d => d.pet).slice(0, 24).map(d => `<button data-find="${d.id}" aria-label="${esc(d.name)}"><img class="px" src="${face(d.spr)}" alt=""></button>`).join('')}</div>` : ''}
     ${sim.artifacts.length ? `<h3>Artifacts</h3>${sim.artifacts.slice(-6).reverse().map(a => `<p><b>${a.title}</b>, a ${a.stuff} ${a.thing} by ${a.by}, worth ${money(a.value)}.</p>`).join('')}` : ''}
     <h3>Chronicle</h3><div class="log">${sim.log.slice(0, 14).map(l => `<p><b>${MONTHS[l.day % 12]}, yr ${1 + Math.floor(l.day / 12)}</b> ${esc(l.text)}</p>`).join('') || '<p>Nothing yet.</p>'}</div>
     <div class="acts"><button class="btn small gold" data-close>Back to the mountain</button><button class="btn small" data-sound>Sound: ${soundOn() ? 'on' : 'off'}</button><button class="btn small" data-quit>Title screen</button></div>`)
@@ -286,6 +288,7 @@ $('#dialog').addEventListener('click', e => {
   const b = e.target.closest('button'), d = $('#dialog')
   if (!b) { if (e.target === d && !answer) d.close(); return }
   if (b.dataset.sound !== undefined) { setSound(!soundOn()); b.textContent = `Sound: ${soundOn() ? 'on' : 'off'}`; return sound('coin') }
+  if (b.dataset.find) { d.close(); select({ dwarf: +b.dataset.find }); return }
   if (b.dataset.quit !== undefined) { save(); d.close(); return title() }
   if (b.dataset.fresh !== undefined) { d.close(); $('#resume').hidden = $('#fresh').hidden = true; $('#found').hidden = false; return }
   const f = answer; answer = null; d.close(); f?.(b.dataset.answer === 'yes')
@@ -407,6 +410,13 @@ $('#dock').addEventListener('click', e => {
     longer() { tool.len = Math.min(tool.i.max, D - tool.y, tool.len + 1) }, shorter() { tool.len = Math.max(1, tool.len - 1) },
     'car+'() { if (sim.addCar(s).ok) sound('done') }, 'car-'() { sim.removeCar(s) },
     up() { sim.extendShaft(s, s.y0 - 1, s.y1); sound('dig') }, down() { sim.extendShaft(s, s.y0, s.y1 + 1); sound('dig') },
+    name() {
+      const o = sim.dwarves.find(q => q.id === picked.dwarf)
+      if (!o) return
+      dialog(`<h2>Name this dwarf</h2><p>Named dwarves wear a gold mark and are listed in your ledger.</p><input id="nick" maxlength="26" value="${esc(o.name)}" autocomplete="off" aria-label="Name"><div class="acts"><button class="btn gold" data-answer="yes">Save name</button><button class="btn" data-answer="no">Cancel</button></div>`, yes => { const v = nick.trim(); if (yes && v) { o.name = v; o.pet = true; inspect() } })
+      let nick = o.name; $('#nick').oninput = e => nick = e.target.value
+    },
+    play() { const q = sim.newPlay(r); if (q.ok) sound('rank') },
     follow() { view.focus.follow = !view.focus.follow }, repair() { if (sim.repair(r).ok) sound('done') },
     'open-wonder'() { const w = picked.wonder, q = sim.build('wonder', w.x, w.y); if (q.ok) { select({ id: q.room.id }); sound('rank') } },
     scrap() { const el = $('#sheet'), o = s || r; if (el.dataset.sure === String(o.id)) { sim.demolish(o); sound('smash'); select(null) } else el.dataset.sure = String(o.id) },
@@ -452,6 +462,7 @@ function begin(s) {
 $('#found').onsubmit = e => {
   e.preventDefault(); $('#name').blur(); sound('rank')
   begin(new Sim({ name: $('#name').value.trim() || 'Gaterim', seed: Date.now() % 1e9 }))
+  toast('Drag to look around, pinch to zoom, tap anything to inspect it.')
   toast(`${sim.name} is founded. Strike the earth!`, 'good')
 }
 $('#resume').onclick = () => { const s = stored(); if (s) { sound('good'); try { begin(Sim.load(s)) } catch (err) { console.error(err); toast('That save could not be read.', 'bad') } } }

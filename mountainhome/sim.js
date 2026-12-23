@@ -88,7 +88,7 @@ export class Sim {
   get day() { return Math.floor(this.t / DAY) }
   get pop() { let n = 0; for (const d of this.dwarves) if (d.kind === 'res') n++; return n }
   get mood() { let n = 0, m = 0; for (const d of this.dwarves) if (d.kind === 'res') { n++; m += d.mood } return n ? m / n : 70 }
-  blankDay() { return { rent: 0, inn: 0, trade: 0, fun: 0, export: 0, upkeep: 0, imports: 0, other: 0, visitors: 0 } }
+  blankDay() { return { rent: 0, inn: 0, trade: 0, fun: 0, export: 0, upkeep: 0, imports: 0, tithe: 0, other: 0, visitors: 0 } }
   earn(n, kind, x, y) {
     this.money += n
     if (this.today[kind] !== undefined) this.today[kind] += n
@@ -199,6 +199,7 @@ export class Sim {
     if (r) {
       room = { id: this.nextId++, type: id, x, y, w, h, rent: 1, staff: [], tenants: [], inside: 0, coming: 0, prog: 0, visits: 0, last: 0, eval: 70, build: free ? 0 : 3 + w * .3, made: 0, madeLast: 0, dirty: 0, fire: 0, broken: 0, spent: c.cost || r.cost }
       if (id === 'wonder') room.kind = this.wonderAt(x, y).kind
+      if (id === 'theater') this.newPlay(room, true)
       this.rooms.set(room.id, room)
       this.mark(room, room.id)
     }
@@ -514,6 +515,14 @@ export class Sim {
     if (home && d.dest !== d.home) { if (this.go(d, home, 1 + this.rand(), 'rest')) return }
     this.rest(d, .4 + this.rand() * .5)
   }
+  // A play draws crowds when it is new and bores them within a couple of months.
+  newPlay(r, free) {
+    const cost = 900
+    if (!free) { if (this.money < cost) return { ok: false, why: 'Not enough ☼' }; this.earn(-cost, 'other') }
+    r.play = { day: this.day, title: this.pick([`The ${this.pick(LAST_A)} and the ${this.pick(LAST_B)}`, `${this.pick(FIRST)}, Prince of Barrels`, `Much Ado About ${this.pick(LAST_A)}s`, `The Taming of the ${this.pick(['Carp', 'Troll', 'Magma Crab', 'Mother-in-Law'])}`, `${this.pick(FIRST)} and ${this.pick(FIRST)}`, `A Midwinter Night's ${this.pick(['Ale', 'Tantrum', 'Mining'])}`, `The Merchant of ${this.name}`, `Waiting for ${this.pick(FIRST)}'s Lift`]) }
+    return { ok: true }
+  }
+  freshness(r) { return r.play ? clamp(1.25 - (this.day - r.play.day) * .16, .3, 1.25) : .3 }
   open(r) {
     const k = ROOMS[r.type]
     if (r.build > 0 || r.broken || r.fire > 0) return false
@@ -530,7 +539,7 @@ export class Sim {
       if (r.inside + r.coming >= k.cap) { full = true; continue }
       const c = this.cost(d, r.x + r.w / 2, r.y)
       if (c === Infinity) continue
-      const s = (k.joy || 60) * .35 - c * 1.1 + this.rand() * 22 - (r.id === d.lastFun ? 25 : 0)
+      const s = (k.joy || 60) * .35 * (r.type === 'theater' ? this.freshness(r) : 1) - c * 1.1 + this.rand() * 22 - (r.id === d.lastFun ? 25 : 0)
       if (s > score) { score = s; best = r }
     }
     if (!best) this.missed[need] += full || any ? 1 : 1.5
@@ -582,7 +591,7 @@ export class Sim {
     let price = k.price * (r.rent === 2 ? 1.35 : r.rent === 0 ? .7 : 1)
     if (k.eat) {
       if (this.stock[k.eat] >= 1) this.stock[k.eat]--
-      else { const c = { food: 7, ale: 9, goods: 33 }[k.eat]; this.money -= c; this.today.imports -= c }
+      else { const c = { food: 7, ale: 9, goods: 27 }[k.eat]; this.money -= c; this.today.imports -= c }
     }
     if (price) this.earn(Math.round(price), k.need === 'fun' ? 'fun' : 'trade', r.x + r.w / 2, r.y - r.h + 1)
     d[k.need] = clamp(d[k.need] + (k.joy || 70), 0, 100)
@@ -598,7 +607,7 @@ export class Sim {
     if (d.kind === 'res') {
       const asleep = d.st === 'in' && d.why === 'sleep'
       d.food = Math.max(0, d.food - h * (asleep ? 1.5 : 4)); d.drink = Math.max(0, d.drink - h * (asleep ? 1.5 : 5)); d.fun = Math.max(0, d.fun - h * 2.6); d.shop = Math.max(0, d.shop - h * 1.6)
-      d.stress = Math.max(0, d.stress - h * (asleep ? 4 : 1))
+      d.stress = Math.max(0, d.stress - h * (asleep ? 4 : 1) * (this.care ? 1.8 : 1))
     }
     if (d.st === 'idle') {
       if (d.lost) { d.lost = false; const r = this.rooms.get(d.dest); if (r && this.go(d, r, d.hours, d.why)) return }
@@ -759,9 +768,10 @@ export class Sim {
       this.emit('make', { x: r.x + r.w / 2, y: r.y, what: k.make[0], n: k.make[1] })
     }
   }
+  get wet() { return this.day > 0 && rng(this.seed + this.day * 7919)() < .22 }
   quarter() {
     const w = Math.sin(this.t / DAY * 5.1) * .3 + Math.sin(this.t / DAY * 13.7 + 2) * .2 + .85
-    this.wind = clamp(w, .3, 1.4)
+    this.wind = clamp(w + (this.wet ? .3 : 0), .3, 1.5)
     this.runPower()
     // Moods drift toward what daily life deserves.
     for (const d of this.dwarves) if (d.kind === 'res') {
@@ -802,6 +812,7 @@ export class Sim {
     }
   }
   hourly(h) {
+    this.care = [...this.rooms.values()].some(r => r.type === 'hospital' && r.build <= 0 && !r.broken && r.staff.length)
     // Rent, wages and the rest of the ledger close at midnight.
     if (h === 0) this.midnight()
     this.migrate(h)
@@ -831,9 +842,11 @@ export class Sim {
       r.last = r.visits; r.visits = 0; r.madeLast = r.made; r.made = 0
     }
     for (const s of this.shafts.values()) if (s.cars.length) this.earn(-s.cars.length * (s.kind === 'deep' ? 60 : 18), 'upkeep')
+    const t = this.today, due = Math.round((t.rent + t.inn + t.trade + t.fun + t.export) * (RANKS[this.rank].tithe || 0))
+    if (due) this.earn(-due, 'tithe')
     this.yesterday = this.today; this.today = this.blankDay()
     const y = this.yesterday
-    this.emit('ledger', { net: y.rent + y.inn + y.trade + y.fun + y.export + y.upkeep + y.imports })
+    this.emit('ledger', { net: y.rent + y.inn + y.trade + y.fun + y.export + y.upkeep + y.imports + y.tithe })
     if (this.day % 12 === 0) { this.say(`A new year dawns over ${this.name}. Grandfather Frostbeard's goat sleigh was seen over the peak!`, 'good'); this.emit('sleigh') }
   }
   vacancies() { const v = []; for (const r of this.rooms.values()) { const b = ROOMS[r.type].beds; if (b && r.build <= 0 && !r.broken) for (let i = r.tenants.length; i < b; i++) v.push(r) } return v }
@@ -866,7 +879,7 @@ export class Sim {
     for (const r of this.rooms.values()) if (this.open(r)) { const k = ROOMS[r.type]; if (k.need) pull += (k.cap * (k.need === 'fun' ? .5 : .3)) * (r.type === 'wonder' || r.type === 'onsen' ? 1.8 : 1); if (k.guests) pull += 1.5 }
     pull = Math.min(pull, 8 + this.rank * 22) * (this.mood / 65)
     const station = [...this.rooms.values()].find(r => r.type === 'station' && this.open(r) && this.powered(r) > .35 && r.staff.length)
-    const total = pull * (station ? 1.5 : 1)
+    const total = pull * (station ? 1.5 : 1) * (this.wet && !station ? .55 : 1)
     let n = total / 11
     n = Math.floor(n + this.rand())
     const inns = [...this.rooms.values()].filter(r => r.type === 'inn' && !r.dirty).length
@@ -908,7 +921,13 @@ export class Sim {
       if (j) j.staff = j.staff.filter(i => i !== d.id)
       d.home = d.job = 0; d.kind = 'leaving'; this.release(d)
       if (d.st === 'in') { d.st = 'idle'; d.until = 0 }
-      this.say(`${d.name} has had enough and is leaving. They ${why}.`, 'bad', d.x, d.y)
+      this.left ||= {}
+      this.left[why] = (this.left[why] || 0) + 1
+      if (d.pet || !this.lastLeft || this.t - this.lastLeft > 14 * HOUR) {
+        const n = Object.values(this.left).reduce((a, b) => a + b, 0), main = Object.entries(this.left).sort((a, b) => b[1] - a[1])[0][0]
+        this.say(n > 1 && !d.pet ? `${n} dwarves have left ${this.name}. Most of them ${main}.` : `${d.name} has had enough and is leaving. They ${why}.`, 'bad', d.x, d.y)
+        this.lastLeft = this.t; this.left = {}
+      }
     }
   }
   grievance(d) {
@@ -969,7 +988,7 @@ export class Sim {
     } else if (kind === 'cat') {
       if (!this.pop) return
       const d = this.pick(this.dwarves.filter(o => o.kind === 'res')); this.flags.cats = (this.flags.cats || 0) + 1
-      this.think(d, 'was adopted by a cat', 15); this.say(`A cat has adopted ${d.name}. Dwarves do not get a say in this.`, 'info')
+      this.think(d, 'was adopted by a cat', 15); d.cat = true; this.say(`A cat has adopted ${d.name}. Dwarves do not get a say in this.`, 'info')
       for (const o of this.rooms.values()) o.vermin = false
     } else if (kind === 'thief') {
       const m = this.militia()
@@ -1074,7 +1093,7 @@ export class Sim {
       treasure: [...this.treasure],
       rooms: [...this.rooms.values()].map(r => ({ ...r, staff: undefined, tenants: undefined, inside: 0, coming: 0 })),
       shafts: [...this.shafts.values()].map(s => ({ ...keep(s, ['id', 'kind', 'x', 'y0', 'y1', 'w', 'skip', 'park', 'spent', 'wait']), n: s.cars.length })),
-      dwarves: this.dwarves.filter(d => d.kind === 'res').map(d => ({ ...keep(d, ['id', 'name', 'spr', 'plain', 'home', 'job', 'shift', 'child', 'thoughts']), n: [d.food, d.drink, d.fun, d.shop, d.mood, d.stress].map(Math.round) })),
+      dwarves: this.dwarves.filter(d => d.kind === 'res').map(d => ({ ...keep(d, ['id', 'name', 'spr', 'plain', 'home', 'job', 'shift', 'child', 'thoughts', 'pet']), n: [d.food, d.drink, d.fun, d.shop, d.mood, d.stress].map(Math.round) })),
     }
   }
   static load(o) {

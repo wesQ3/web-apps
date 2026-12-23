@@ -42,7 +42,7 @@ export const ROOMS = {
 
   kitchen: { name: 'Food Hall', cat: 'trade', w: 5, cost: 1000, rank: 1, jobs: 2, cap: 10, need: 'food', price: 11, eat: 'food', noise: 1, text: 'Hot meals from your farms. Without a harvest, it buys imported food at a loss of profit.' },
   tavern: { name: 'Tavern', cat: 'trade', w: 6, cost: 1500, rank: 1, jobs: 2, cap: 14, need: 'drink', price: 14, eat: 'ale', noise: 1, text: 'A dwarf needs alcohol to get through the working day. Serves ale from your brewery.' },
-  market: { name: 'Market Stalls', cat: 'trade', w: 5, cost: 1300, rank: 2, jobs: 2, cap: 8, need: 'shop', price: 38, eat: 'goods', text: 'Sells your crafts to residents and visitors for more than the caravans pay.' },
+  market: { name: 'Market Stalls', cat: 'trade', w: 5, cost: 1300, rank: 2, jobs: 2, cap: 8, need: 'shop', price: 32, eat: 'goods', text: 'Sells your crafts to residents and visitors for more than the caravans pay.' },
   brewery: { name: 'Brewery', cat: 'trade', w: 5, cost: 1400, rank: 1, jobs: 2, power: 4, use: ['food', 1], make: ['ale', 3], hours: 0.9, noise: 1, text: 'Turns mushrooms and cave wheat into ale. Needs power for the mash paddles.' },
   mason: { name: 'Mason', cat: 'trade', w: 4, cost: 1000, rank: 1, jobs: 2, use: ['stone', 2], make: ['goods', 1], hours: 1.5, noise: 1, text: 'Turns quarry stone into statues, mugs and doors. No power needed.' },
   carpenter: { name: 'Carpenter', cat: 'trade', w: 4, cost: 1200, rank: 1, jobs: 2, power: 3, use: ['food', 1], make: ['goods', 1], hours: 1.3, noise: 1, text: 'Saws giant mushroom stalks into beds and barrels. Needs power.' },
@@ -55,7 +55,7 @@ export const ROOMS = {
   library: { name: 'Library', cat: 'fun', w: 5, cost: 2200, rank: 2, jobs: 1, cap: 10, need: 'fun', price: 6, joy: 65, text: 'Scholars, scrolls and stern shushing.' },
   sauna: { name: 'Sauna', cat: 'fun', w: 5, cost: 2600, rank: 2, jobs: 1, power: 4, cap: 10, need: 'fun', price: 16, joy: 75, relax: 25, text: 'Steams the stress out of a beard. Needs power.' },
   onsen: { name: 'Onsen', cat: 'fun', w: 8, cost: 7000, rank: 3, jobs: 2, power: 5, cap: 20, need: 'fun', price: 28, joy: 95, relax: 45, text: 'A hot spring bath under lantern light. Visitors travel for weeks to soak here.' },
-  theater: { name: 'Theater', cat: 'fun', w: 8, h: 2, cost: 8000, rank: 3, jobs: 3, power: 3, cap: 32, need: 'fun', price: 24, joy: 90, noise: 1, text: 'Two levels tall. Performs the epic of a dwarf who struck the earth, nightly.' },
+  theater: { name: 'Theater', cat: 'fun', w: 8, h: 2, cost: 8000, rank: 3, jobs: 3, power: 3, cap: 32, need: 'fun', price: 24, joy: 90, noise: 1, text: 'Two levels tall. Fills up when a play is new, so commission fresh ones.' },
   wonder: { name: 'Natural Wonder', cat: 'fun', w: 6, cost: 2500, rank: 1, cap: 24, need: 'fun', price: 12, joy: 100, hidden: 1, text: 'A marvel the mountain made. Open it to visitors.' },
 
   shroom: { name: 'Mushroom Farm', cat: 'earth', w: 6, cost: 700, rank: 1, jobs: 2, where: 'soil', make: ['food', 2], hours: 0.9, text: 'Plump helmets grow in the dark. Needs loam (levels 1–5) or cavern moss (27–31).' },
@@ -70,7 +70,7 @@ export const ROOMS = {
   hall: { name: 'Great Hall', cat: 'works', w: 8, cost: 2000, rank: 2, cap: 30, need: 'fun', price: 0, joy: 30, text: 'A grand meeting place. Deep Lifts stop only at the surface and at Great Halls.' },
   barracks: { name: 'Barracks', cat: 'works', w: 5, cost: 2500, rank: 2, jobs: 4, upkeep: 90, text: 'The militia fights fires, thieves and worse. Required to become a Village.' },
   cleaner: { name: 'Chamber Crew', cat: 'works', w: 3, cost: 900, rank: 2, jobs: 3, upkeep: 40, text: 'Scrubs inn rooms after checkout. Keeps the vermin away.' },
-  hospital: { name: 'Hospital', cat: 'works', w: 6, cost: 6000, rank: 3, jobs: 3, upkeep: 150, text: 'Soap, sutures and a stern Chief Medical Dwarf. Required to become a Town.' },
+  hospital: { name: 'Hospital', cat: 'works', w: 6, cost: 6000, rank: 3, jobs: 3, upkeep: 150, text: 'Soap, sutures and a stern Chief Medical Dwarf. The whole colony sheds stress faster. Required to become a Town.' },
   station: { name: 'Minecart Station', cat: 'works', w: 10, cost: 16000, rank: 4, jobs: 3, power: 12, where: 'deep', upkeep: 200, text: 'Trains of visitors arrive straight into the deeps. Build at level 20 or below. Required to become a City.' },
   throne: { name: 'Throne Hall', cat: 'works', w: 12, h: 2, cost: 60000, rank: 5, jobs: 4, power: 10, where: 'throne', text: 'Build it at level 45 or below and the monarch will come. The crowning work of a Mountainhome.' },
 }
@@ -89,10 +89,10 @@ export const RANKS = [
   null,
   { name: 'Outpost', bonus: 0 },
   { name: 'Hamlet', pop: 24, bonus: 2000, needs: [['tavern', 'a Tavern']] },
-  { name: 'Village', pop: 70, bonus: 5000, needs: [['barracks', 'a Barracks'], ['@fun', 'a place of leisure']] },
-  { name: 'Town', pop: 150, bonus: 12000, needs: [['hospital', 'a Hospital'], ['@liaison', 'a good report from the Outpost Liaison']] },
-  { name: 'City', pop: 270, bonus: 30000, needs: [['station', 'a Minecart Station'], ['wonder', 'an open Natural Wonder']] },
-  { name: 'Mountainhome', pop: 420, bonus: 100000, needs: [['throne', 'a Throne Hall'], ['@mood', 'average mood of 60']] },
+  { name: 'Village', pop: 70, bonus: 5000, tithe: .1, needs: [['barracks', 'a Barracks'], ['@fun', 'a place of leisure']] },
+  { name: 'Town', pop: 150, bonus: 12000, tithe: .2, needs: [['hospital', 'a Hospital'], ['@liaison', 'a good report from the Outpost Liaison']] },
+  { name: 'City', pop: 270, bonus: 30000, tithe: .3, needs: [['station', 'a Minecart Station'], ['wonder', 'an open Natural Wonder']] },
+  { name: 'Mountainhome', pop: 420, bonus: 100000, tithe: 0, needs: [['throne', 'a Throne Hall'], ['@mood', 'average mood of 60']] },
 ]
 
 export const WONDERS = [
