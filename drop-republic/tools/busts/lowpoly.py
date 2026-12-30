@@ -126,7 +126,7 @@ def throat(f): return hexa(COLLAR.get(f.who, SKIN[f.who][0])) * .86
 def person_parts(who):
     f = Figure(who).mesh(); hc = f.hc; T, extra = shell(who); H = fill(who, f.W, extra); ex, ey = abs(f.eye[0][0]), f.eye[0][1]; ax = np.abs(H[:, 0]); near = lambda x, y, r: np.exp(-((ax - x) ** 2 + (H[:, 1] - y) ** 2) / r)
     wt = .25 + 1.2 * (H[:, 2] > hc + .1) + 5 * near(ex, ey, .05) + 4 * near(0, -.78, .06) + 3 * near(.05, -.45, .05); wt[(H[:, 2] < hc + .1) & (H[:, 1] > .1)] = .1 if who != 'boffin' else .5; wt[(ax > .72) & (H[:, 2] < -.5)] = .5
-    if who == 'ballot': H = np.concatenate([np.clip(H[:, :1], -.74, .74), H[:, 1:]], 1)      # ears under the hair
+    if who == 'ballot': H = np.concatenate([np.clip(H[:, :1], -.66, .66), H[:, 1:]], 1)      # ears under the hair
     LT = simplify(H, T, HEAD // 2, wt); parts = []; texs = {}
     # The face, eyes and all, unrolled on to one small sheet.
     body = tris(('body',), (H[:len(f.neutral), 1] > -2.0) & (H[:len(f.neutral), 1] < .9)); sheets = [body, tris(EYES), tris(TEETH)]; TT = np.concatenate(sheets); kind = np.repeat(np.arange(3), [len(t) for t in sheets]); V = f.W; sup = 3
