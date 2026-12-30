@@ -77,7 +77,7 @@ function planet() {
   const o = s.owner >= 0 ? FACTIONS[S.players[s.owner].f] : null, age = S.turn - s.turn, [say, tone] = suits({ ...p, t: s.t }), ideal = FACTIONS.republic.ideal
   const head = `<header>${globe(p)}<div class="grow"><h2>${p.name}</h2><p>${o ? `<span style="color:${o.color}">${o.name}</span>` : 'Unclaimed'}${age > 1 ? `<span class="dim">, last seen ${age} turns ago</span>` : ''}</p><p class="${tone}">${say}${mine || !o ? `<span class="dim"> for our people, room for ${N(S.maxPop({ ...p, t: s.t }, 0) * 1000)}</span>` : ''}</p></div></header>`
   const stats = `<div class="stats"><div><small>Temperature</small><span class="${Math.abs(s.t - ideal.t) < 25 ? 'good' : Math.abs(s.t - ideal.t) < 60 ? 'gold' : 'bad'}">${N(s.t)}°</span></div><div><small>Gravity</small><span class="${Math.abs(Math.log(p.g)) < .4 ? 'good' : Math.abs(Math.log(p.g)) < .8 ? 'gold' : 'bad'}">${p.g.toFixed(1)} g</span></div><div><small>Metal</small>${N(s.metal)}</div>${s.owner >= 0 ? `<div><small>People</small>${N(s.pop * 1000)}</div>` : ''}${mine ? `<div><small>Income</small><span class="${S.income(p) < 0 ? 'bad' : ''}">${sign(S.income(p))} cr</span></div><div><small>Regiments</small>${p.troops}<span class="dim">/${S.housing(p)}</span></div>` : ''}</div>`
-  if (!mine) return head + stats + intel(p, s) + sendRow(f)
+  if (!mine) return head + stats + boots(p, s, f) + intel(p, s) + sendRow(f)
   const t = tab === 'build' ? build(p) : world(p)
   return head + stats + sendRow(f) + `<div class="tabs"><button class="btn ${tab !== 'build' ? 'on' : ''}" data-act="tab" data-arg="world">Colony</button><button class="btn ${tab === 'build' ? 'on' : ''}" data-act="tab" data-arg="build">Build${p.queue.length ? ` (${p.queue.length})` : ''}</button></div>` + t
 }
@@ -85,6 +85,14 @@ function intel(p, s) {
   if (s.owner < 0 && !s.fleets?.length) return ''
   const g = s.guard, fl = s.fleets.map(f => `<div class="item"><span class="ic">${pic(`${S.players[f.owner].f}.destroyer`)}</span><span class="grow">${Object.entries(f.ships).map(([k, n]) => `${n} ${HULL_NAMES[S.players[f.owner].kind][k].toLowerCase()}`).join(', ')}</span></div>`).join('')
   return (s.owner > 0 ? `<p style="margin-top:8px">Batteries ${pips(s.battery, 5)} Barracks ${pips(s.barracks, 4)}<br><span class="dim">About ${many(Math.max(1, Math.round(s.troops + s.pop / 24)), 'regiment')} dug in${p.brain ? '. Something is thinking down there' : ''}.</span></p>` : '') + fl
+}
+// A fleet overhead is not a flag in the ground. Says what is missing, if anything is.
+function boots(p, s, f) {
+  if (!f || f.at !== p.id) return ''
+  const has = k => f.ships.some(x => x.k === k), t = s.owner > 0
+    ? f.troops ? '' : has('transport') ? 'The drop tubes are empty. Load regiments at one of our colonies and come back.' : 'This fleet has no drop troopers. Bring regiments in a drop transport to take this world and hold it.'
+    : has('colony') ? '' : f.troops ? 'There is nobody here to fight. It takes a colony ark to settle an empty world, and then these troopers can hold it.' : 'Nobody holds a world from orbit. Send a colony ark to settle this one, and drop troopers to keep it.'
+  return t && `<div class="boots">${pic('icon.troops')}<p><b>Only boots on the ground take planets!</b> ${t}</p></div>`
 }
 const sendRow = f => f ? `<div class="row wrap" style="margin-top:10px"><button class="btn red grow" data-act="sendfrom" data-arg="${f.id}">Send fleet <span class="num">(${many(f.ships.length, 'ship')}${f.troops ? `, ${many(f.troops, 'regiment')}` : ''})</span></button>${S.planet(f.at).owner > 0 ? `<button class="btn" data-act="hold" data-arg="${f.id}">${f.hold ? 'Blockading' : 'Bombarding'}</button>` : ''}</div>` : ''
 function world(p) {
