@@ -1,4 +1,5 @@
-// Draws a battle at 320 pixels across, as nature intended. The battle itself runs in battle.js.
+// Draws a battle at 320 pixels across, as nature intended, or wider when the phone is on its side.
+// The battle itself runs in battle.js, on a field always 320 wide.
 import { draw, ball, img, land, canvas, paintBall } from './art.js'
 import { STEP } from './battle.js'
 import { sfx } from './sound.js'
@@ -13,12 +14,17 @@ export class Stage {
     cv.onpointerdown = e => { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 320, y = this.unY((e.clientY - r.top) / r.height * this.h); this.pick(x, y) }
     this.resize()
   }
-  resize() { const r = this.cv.getBoundingClientRect(); this.h = Math.max(170, Math.round(320 * r.height / Math.max(1, r.width))); this.cv.width = 320; this.cv.height = this.h; this.hz = Math.min(HZ, Math.round(this.h * .4)); this.m = this.space ? [58, 78] : [this.hz + 16, 92] }
+  resize() {
+    const r = this.cv.getBoundingClientRect(), a = Math.max(.2, r.width / Math.max(1, r.height)); this.h = Math.max(240, Math.round(320 / a)); this.w = Math.max(320, Math.round(this.h * a)); this.cv.width = this.w; this.cv.height = this.h
+    const px = n => Math.round(n * this.h / Math.max(1, r.height)); this.hz = Math.min(HZ, Math.round(this.h * (this.w > 320 ? .3 : .4)))   // the buttons are sized in screen pixels, so the margins are too
+    this.m = this.space ? [px(70), px(95)] : [this.hz + 16, px(112)]
+  }
+  X(x) { return x * this.w / 320 }
   Y(y) { return this.space ? this.m[0] + y / 200 * (this.h - this.m[0] - this.m[1]) : this.m[0] + y / 110 * (this.h - this.m[0] - this.m[1]) }
   unY(p) { return (p - this.m[0]) / (this.h - this.m[0] - this.m[1]) * (this.space ? 200 : 110) }
   pick(x, y) {
     if (this.mine < 0) return
-    if (this.space) { let best = null, top = 34; for (const u of this.b.live(1 - this.mine)) { const d = Math.hypot(u.x - x, this.Y(u.y) - this.Y(y)); if (d < top) { top = d; best = u } } this.onPick({ x, y, unit: best }) } else this.onPick({ x, y: Math.max(4, Math.min(106, y)) })
+    if (this.space) { let best = null, top = 34; for (const u of this.b.live(1 - this.mine)) { const d = Math.hypot(this.X(u.x - x), this.Y(u.y) - this.Y(y)); if (d < top) { top = d; best = u } } this.onPick({ x, y, unit: best }) } else this.onPick({ x, y: Math.max(4, Math.min(106, y)) })
   }
   tick(dt, speed) {
     this.t += dt; this.acc += dt * speed
@@ -35,13 +41,13 @@ export class Stage {
     }
     for (const u of b.units) if (u.k === 'warrior' && u.fired === b.t) sfx('claw', .3, pan(u.x))
   }
-  burst(x, y, bug) { for (let i = 0; i < (this.space ? 9 : 5); i++) this.bits.push({ x, y: this.Y(y) - (this.space ? 0 : 8), vx: (Math.random() - .5) * 60, vy: (Math.random() - .7) * 55, t: .5 + Math.random() * .5, c: bug ? ['#b8ff5a', '#6fae2e', '#d8c08a'][i % 3] : ['#ffc86a', '#ff7a3a', '#8d97a0'][i % 3], g: this.space ? 0 : 120 }) }
-  dust(x, y, n) { for (let i = 0; i < n; i++) this.bits.push({ x, y: this.Y(y), vx: (Math.random() - .5) * 50, vy: -Math.random() * 26, t: .45, c: '#d8c8a8', g: 60 }) }
+  burst(x, y, bug) { for (let i = 0; i < (this.space ? 9 : 5); i++) this.bits.push({ x: this.X(x), y: this.Y(y) - (this.space ? 0 : 8), vx: (Math.random() - .5) * 60, vy: (Math.random() - .7) * 55, t: .5 + Math.random() * .5, c: bug ? ['#b8ff5a', '#6fae2e', '#d8c08a'][i % 3] : ['#ffc86a', '#ff7a3a', '#8d97a0'][i % 3], g: this.space ? 0 : 120 }) }
+  dust(x, y, n) { for (let i = 0; i < n; i++) this.bits.push({ x: this.X(x), y: this.Y(y), vx: (Math.random() - .5) * 50, vy: -Math.random() * 26, t: .45, c: '#d8c8a8', g: 60 }) }
   draw(k) {
-    const c = this.c, b = this.b, w = 320, h = this.h
+    const c = this.c, b = this.b, w = this.w, h = this.h
     c.setTransform(1, 0, 0, 1, 0, 0); if (this.shake > .3) { c.translate(Math.round((Math.random() - .5) * this.shake), Math.round((Math.random() - .5) * this.shake)); this.shake *= .88 }
     this.space ? this.sky(c, w, h) : this.field(c, w, h)
-    const at = u => ({ x: lerp(u.ox ?? u.x, u.x, k), y: this.Y(lerp(u.oy ?? u.y, u.y, k)) })
+    const at = u => ({ x: this.X(lerp(u.ox ?? u.x, u.x, k)), y: this.Y(lerp(u.oy ?? u.y, u.y, k)) })
     this.space ? this.fleet(c, at) : this.army(c, at)
     for (const s of b.shots) this.shot(c, s, at(s))
     for (const f of b.fx) this.boom(c, f)
@@ -49,9 +55,9 @@ export class Stage {
     if (this.flash > .05) { c.globalAlpha = this.flash * .75; c.fillStyle = '#fffbe8'; c.fillRect(-9, -9, w + 18, h + 18); c.globalAlpha = 1; this.flash *= .82 }
   }
   sky(c, w, h) {
-    const n = img(this.f[1].kind === 'bug' ? 'neb-ember' : 'neb-sky'), o = this.t * 5 % 512 | 0; for (let y = 0; y < h; y += 512) { c.drawImage(n, -o, y); c.drawImage(n, 512 - o, y) }
+    const n = img(this.f[1].kind === 'bug' ? 'neb-ember' : 'neb-sky'), o = this.t * 5 % 512 | 0; for (let y = 0; y < h; y += 512) for (let x = -o; x < w; x += 512) c.drawImage(n, x, y)
     if (!this.lastDisc || this.t - this.lastDisc > .12) { this.lastDisc = this.t; paintBall(this.dd.data, this.R, this.climate, this.t / 90); this.dx.putImageData(this.dd, 0, 0) }
-    c.drawImage(this.disc, 226, Math.round(h * .5 - this.R + 30))
+    c.drawImage(this.disc, w - 94, Math.round(h * .5 - this.R + 30))
   }
   fleet(c, at) {
     const b = this.b, fo = b.focus && b.units.find(u => u.id === b.focus.id)
@@ -64,7 +70,11 @@ export class Stage {
     }
   }
   bar(c, x, y, w, u) { const f = u.hp / u.max; if (f >= 1) return; x = Math.round(x - w / 2); y = Math.round(y); c.fillStyle = '#060a14'; c.fillRect(x - 1, y - 1, w + 2, 4); c.fillStyle = f > .5 ? '#8fd06a' : f > .25 ? '#f0bf4a' : '#ff5a3c'; c.fillRect(x, y, Math.max(1, Math.round(w * f)), 2) }
-  field(c, w, h) { if (!this.back) { c.fillStyle = '#222'; c.fillRect(0, 0, w, h); return } const dy = this.hz - HZ; c.drawImage(this.back, 0, dy); if (dy + 760 < h) c.drawImage(this.back, 0, 759, 320, 1, 0, dy + 759, 320, h - dy - 759) }
+  field(c, w, h) { if (!this.back) { c.fillStyle = '#222'; c.fillRect(0, 0, w, h); return } 
+    // The picture is one phone wide; either side of it stands its mirror image.
+    const dy = this.hz - HZ, x0 = Math.round((w - 320) / 2), strip = () => { c.drawImage(this.back, 0, dy); if (dy + 760 < h) c.drawImage(this.back, 0, 759, 320, 1, 0, dy + 759, 320, h - dy - 759) }
+    for (let i = -Math.ceil(x0 / 320); i <= Math.ceil(x0 / 320); i++) { c.save(); c.translate(x0 + i * 320 + (i % 2 ? 320 : 0), 0); if (i % 2) c.scale(-1, 1); strip(); c.restore() }
+  }
   army(c, at) {
     const b = this.b, list = b.units.filter(u => !u.gone).sort((p, q) => (p.hp > 0) - (q.hp > 0) || p.y - q.y)
     for (const u of list) {
@@ -79,6 +89,7 @@ export class Stage {
     }
   }
   shot(c, s, p) {
+    s = { ...s, sx: this.X(s.sx ?? 0), tx: this.X(s.tx) }
     const x = Math.round(p.x), y = Math.round(p.y), lift = this.space ? 0 : -13, sy = this.Y(s.sy ?? 0) + lift, ty = this.Y(s.ty) + lift, f = Math.min(1, (this.b.t - s.t) / s.life)
     if (s.k === 'beam') { c.strokeStyle = s.side ? '#ff9a5a' : '#8fe0ff'; c.lineWidth = f < .5 ? 2 : 1; c.beginPath(); c.moveTo(s.sx, sy); c.lineTo(s.tx, ty); c.stroke(); c.lineWidth = 1; return }
     if (s.k === 'tracer') { c.strokeStyle = s.side ? '#ffb0ff' : '#ffe48a'; c.beginPath(); const a = Math.random() * .6; c.moveTo(lerp(s.sx, s.tx, a), lerp(sy, ty, a)); c.lineTo(lerp(s.sx, s.tx, a + .3), lerp(sy, ty, a + .3)); c.stroke(); return }
@@ -91,8 +102,8 @@ export class Stage {
     const dx = Math.sign(s.tx - s.sx) || 1; c.fillStyle = s.k === 'spit' ? '#b8ff5a' : s.side ? '#ffc86a' : '#9fe4ff'; c.fillRect(x - 3, y, 7, 2); c.fillStyle = '#fff'; c.fillRect(x + dx * 2, y, 2, 2)
   }
   boom(c, f) {
-    const a = this.b.t - f.t, y = this.Y(f.y); let name, n, d
-    if (f.k === 'nuke') [name, n, d] = ['nuke', 14, 1.1]; else if (f.k === 'plasma') [name, n, d] = ['plasma', 8, .5]; else if (f.k === 'boom') [name, n, d] = ['boom', 9, .5]; else if (f.k === 'die' && (this.space || f.u?.k === 'tank' || f.u?.k === 'marauder')) [name, n, d] = ['boom', 9, .7]; else if (f.k === 'hit' && this.space) { if (a < .1) { c.fillStyle = '#fff3c0'; c.fillRect(f.x - 2, y - 2, 4, 4) } return } else return
-    if (a < d) draw(c, name + Math.min(n - 1, a / d * n | 0), f.x, y - (this.space ? 0 : name === 'nuke' ? 22 : 8), false, this.space && f.u?.k === 'dread' ? 2 : 1)
+    const a = this.b.t - f.t, y = this.Y(f.y), X = this.X(f.x); let name, n, d
+    if (f.k === 'nuke') [name, n, d] = ['nuke', 14, 1.1]; else if (f.k === 'plasma') [name, n, d] = ['plasma', 8, .5]; else if (f.k === 'boom') [name, n, d] = ['boom', 9, .5]; else if (f.k === 'die' && (this.space || f.u?.k === 'tank' || f.u?.k === 'marauder')) [name, n, d] = ['boom', 9, .7]; else if (f.k === 'hit' && this.space) { if (a < .1) { c.fillStyle = '#fff3c0'; c.fillRect(X - 2, y - 2, 4, 4) } return } else return
+    if (a < d) draw(c, name + Math.min(n - 1, a / d * n | 0), X, y - (this.space ? 0 : name === 'nuke' ? 22 : 8), false, this.space && f.u?.k === 'dread' ? 2 : 1)
   }
 }

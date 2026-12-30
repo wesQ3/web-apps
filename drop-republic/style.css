@@ -53,7 +53,7 @@ p{margin:0}b{font-weight:400}.num{font-variant-numeric:tabular-nums}
 .tabs{display:flex;gap:4px;margin:10px 0 8px}.tabs .btn{flex:1;padding:2px 6px}
 .seg{display:flex}.seg .btn{flex:1;padding:2px 4px;font-size:17px}
 .item{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #0f1928;min-height:58px;width:100%}
-.item:first-of-type{border-top:0}.item .ic{width:62px;flex:none;display:flex;justify-content:center;align-items:center;min-height:36px}.item .ic.s{width:34px}.item .grow{flex:1;min-width:0;line-height:1.12}
+.item:first-of-type{border-top:0}.item .ic{width:76px;flex:none;display:flex;justify-content:center;align-items:center;min-height:36px}.item .ic.s{width:34px}.item .grow{flex:1;min-width:0;line-height:1.12}
 .pips{display:inline-flex;gap:2px;vertical-align:1px}.pips i{width:9px;height:9px;background:#0f1928}.pips i.f{background:var(--gold)}.pips i.q{background:#7c6a3a}
 .cost{display:inline-flex;gap:8px;font-variant-numeric:tabular-nums;white-space:nowrap}.cost span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:4px;background:var(--gold)}.cost .m::before{background:#aab6c0}.cost .lack{color:var(--bad)}
 .queue{display:flex;gap:4px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}.queue button{flex:none;background:#0f1928;padding:4px 8px;min-height:40px;font-size:16px;line-height:1.1;border-left:3px solid var(--gold)}
@@ -89,7 +89,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
 #btop>div{flex:1;min-width:0;line-height:1.1}#btop>div:last-child{text-align:right}#btop .meter i{background:var(--c)}#btop>div:last-child .meter i{left:auto;right:0}
 #bbot{position:absolute;left:0;right:0;bottom:0;padding:8px calc(10px + var(--right)) calc(10px + var(--bot)) calc(10px + var(--left));display:flex;gap:8px;justify-content:center;flex-wrap:wrap}#bbot .btn{flex:1;max-width:190px}#bbot .tip{width:100%;text-align:center;text-shadow:1px 1px 0 #000,0 0 4px #000;pointer-events:none}
 @media (orientation:landscape) and (max-height:560px){
-#sheet{left:auto;right:0;margin:0;width:min(46vw,420px);top:calc(6px + var(--top));bottom:var(--dock);max-height:none}
+#sheet{left:auto;right:0;margin:0;width:min(46vw,420px);top:calc(6px + var(--top));bottom:0;padding-bottom:calc(12px + var(--bot));max-height:none}
+#dock{right:auto;margin:0;width:calc(54vw - 6px);min-width:calc(100vw - 426px);padding-right:0}
 #hud .bar{margin:0;max-width:calc(54vw - 14px)}#wire{right:auto;width:calc(54vw - 14px)}
 #title{align-items:flex-end}#title .menu2{width:min(46vw,300px);gap:6px}#title .menu2 .btn{min-height:44px}#title .scroll{width:min(60vw,560px)}#title .press{padding-bottom:5vh}
 .cast{height:104px}

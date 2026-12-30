@@ -144,7 +144,7 @@ function startSend(id) {
   const lone = f.ships.some(s => s.k === 'colony') ? 'colony' : f.ships.every(s => ['scout', 'fort'].includes(s.k)) ? 'scout' : null
   if (lone) n[lone] = 1; else for (const k of HULL_IDS) if (HULLS[k].speed && k !== 'scout' && k !== 'colony') { const c = f.ships.filter(s => s.k === k).length; if (c) n[k] = c }
   const p = S.planet(f.at), go = Object.entries(n).flatMap(([k, c]) => f.ships.filter(s => s.k === k).slice(0, c))
-  order = { fleet: id, n, to: null, troops: Math.min(S.carry(0, go), f.troops + (p.owner === 0 ? p.troops : 0)) }; sheet = 'send'; aim(); draw(); view.look(p, Math.min(innerHeight * .4, 300))
+  order = { fleet: id, n, to: null, troops: Math.min(S.carry(0, go), f.troops + (p.owner === 0 ? p.troops : 0)) }; sheet = 'send'; aim(); draw(); lookAt(p)
 }
 
 // ---------- science, money, designs ----------
@@ -303,7 +303,9 @@ addEventListener('keydown', e => { if (!S || busy || stage || !$('#modal').hidde
 document.addEventListener('gesturestart', e => e.preventDefault())
 let lastTouch = 0; document.addEventListener('touchend', e => { const t = Date.now(); if (t - lastTouch < 320 && !e.target.closest('button,input')) e.preventDefault(); lastTouch = t }, { passive: false })
 
-function select(p, far) { sel = p.id; selFleet = null; order = null; aim(); sheet = 'planet'; draw(); const side = innerWidth > innerHeight && innerHeight < 560; view.look(p, side ? 0 : Math.min($('#sheet').offsetHeight, innerHeight * .56), side ? Math.min(innerWidth * .46, 420) : 0) }
+function select(p, far) { sel = p.id; selFleet = null; order = null; aim(); sheet = 'planet'; draw(); lookAt(p) }
+// Centres the map on a world in whatever room the sheet leaves.
+function lookAt(p) { const side = innerWidth > innerHeight && innerHeight < 560; view.look(p, side ? 0 : Math.min($('#sheet').offsetHeight, innerHeight * .56), side ? Math.min(innerWidth * .46, 420) : 0) }
 function tapped(p) {
   if (busy || !$('#modal').hidden) return
   if (!p) { if (order) return; if (sheet) ACT.close(); return }
@@ -318,7 +320,7 @@ function frame(t) {
   requestAnimationFrame(frame)
   const dt = Math.min(.1, (t - was) / 1000); if (dt < .03 && !stage) return; was = t; clock += dt   // 30 frames a second is plenty for the map, and kinder to the battery
   if (stage) { stage.tick(dt, fast); if ((lite += dt) > .15) { lite = 0; stage.bars() } if (stage && stage.b.over && !stage.closing) stage.finish(); return }
-  if (S) { view.draw(dt); if ((lite += dt) > .12) { lite = 0; document.querySelectorAll('#sheet canvas[data-ball]').forEach(globeDraw) } } else { const w = low.width, h = low.height; drawTitle(low.getContext('2d'), w, h, clock, page !== 'press') }
+  if (S) { view.draw(dt); if ((lite += dt) > .12) { lite = 0; document.querySelectorAll('#sheet canvas[data-ball]').forEach(globeDraw) } } else { const w = low.width, h = low.height; drawTitle(low.getContext('2d'), w, h, clock, page !== 'press', page === 'campaign' || page === 'posting') }
 }
 const fit = () => { if (!view) return; view.resize(); if (!S) { const k = Math.max(1, Math.floor(Math.min(innerWidth / 380, innerHeight / 380))); low.width = Math.round(innerWidth / k); low.height = Math.round(innerHeight / k) } stage?.resize() }
 addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 250)); addEventListener('pagehide', save)

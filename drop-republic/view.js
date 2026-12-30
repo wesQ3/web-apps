@@ -56,6 +56,7 @@ export class MapView {
     for (const f of flying) if (f.owner === 0) dash(pos(f), this.at(S.planet(f.to)), '#5b9bd6aa', this.t * 14)
     if (A?.from && A.to) dash(this.at(A.from), this.at(A.to), A.ok ? '#8fd06a' : '#ff7a63', this.t * 22)
     const spin = this.t / 26
+    const names = []
     for (const p of [...S.planets].sort((a, b) => a.y - b.y)) {
       const q = this.at(p), r = this.radius(p); if (q.x < -50 || q.x > w + 50 || q.y < -50 || q.y > H + 50) continue
       const x = Math.round(q.x), y = Math.round(q.y), s = S.seen[p.id]
@@ -66,11 +67,18 @@ export class MapView {
       const F = s.owner >= 0 ? FACTIONS[S.players[s.owner].f] : null
       if (F) { const n = s.pop > 60 ? 2 : s.pop > 24 ? 1 : 0, k = r < 11 ? 0 : Math.min(n, r < 15 ? 1 : 2); draw(c, `hat.${S.players[s.owner].f}.${k}`, x - r * .12, y - r * .62) } else { const v = S.hab(p, 0); h.strokeStyle = v > .5 ? '#8fd06acc' : v > .15 ? '#f0bf4acc' : '#ff7a6377'; h.lineWidth = 1.5; h.beginPath(); h.arc(x, y, r + 3.5, .5, 2.64); h.stroke() }
       if (p.mark) { h.fillStyle = '#f0bf4a'; h.beginPath(); for (let i = 0; i < 10; i++) { const a = i * .628 - 1.571, k = i % 2 ? 3.4 : 8; h[i ? 'lineTo' : 'moveTo'](x + r + 6 + Math.cos(a) * k, y - r - 2 + Math.sin(a) * k) } h.closePath(); h.strokeStyle = '#060a14'; h.lineWidth = 3; h.stroke(); h.fill() }
-      if (z > 11.5 || s.owner === 0) text(p.name, x, y + r + 14, F ? F.color : '#c3ccd8', z > 22 ? 17 : 15)
+      if (z > 11.5 || s.owner === 0) names.push({ p, x, r, y, col: F ? F.color : '#c3ccd8', own: s.owner === 0 })
       if (s.owner === 0 && S.blockaded(p) && this.t % 1 < .6) text('BLOCKADED', x, y - r - 12, '#ff7a63', 14)
       // Ships in orbit: ours as they are, theirs as last seen.
       const here = [...S.fleets.filter(f => f.at === p.id && f.owner === 0).map(f => ({ o: 0, n: f.ships.length, troops: f.troops })), ...(s.fleets || []).map(f => ({ o: f.owner, n: Object.values(f.ships).reduce((a, b) => a + b, 0) }))]
       here.forEach((f, i) => { const fx = x + r + 9, fy = y - 2 + i * 15; draw(c, `${S.players[f.o].f}.d2`, fx, fy); if (f.n > 1) { h.textAlign = 'left'; text(f.n, fx + 9, fy + 6, FACTIONS[S.players[f.o].f].color, 14); h.textAlign = 'center' } })
+    }
+    // Names go under their world, or above it when a neighbour got there first.
+    const put = [], size = z > 22 ? 17 : 15; h.font = `${size}px Jersey, sans-serif`
+    for (const n of names.sort((a, b) => (b.p.id === this.sel) - (a.p.id === this.sel) || b.own - a.own || a.p.id - b.p.id)) {
+      const w2 = h.measureText(n.p.name).width / 2 + 2, hit = y => put.some(o => Math.abs(o.x - n.x) < o.w + w2 && Math.abs(o.y - y) < size - 2), low = n.y + n.r + 14
+      const y = [low, n.y - n.r - 9, low + 13].find(y => !hit(y)) ?? low
+      put.push({ x: n.x, y, w: w2 }); text(n.p.name, n.x, y, n.col, size)
     }
     for (const f of flying) { const q = pos(f), d = S.planet(f.to), a = Math.atan2(-(d.y - f.y), d.x - f.x), k = ((Math.round(a / Math.PI * 8) % 16) + 16) % 16; draw(c, `${S.players[f.owner].f}.d${k}`, q.x, q.y); if (f.ships.length > 1) text(f.ships.length, q.x + 14, q.y + 5, FACTIONS[S.players[f.owner].f].color, 14); if (this.selFleet === f.id) { h.strokeStyle = '#f0bf4a'; h.lineWidth = 2; h.beginPath(); h.arc(q.x, q.y, 16, 0, 7); h.stroke() } }
   }
