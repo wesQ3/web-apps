@@ -95,9 +95,6 @@ export const DOCTRINES = {
 
 export const MARKS = ['Recruit', 'Private', 'Corporal', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Colonel', 'General', 'Fleet Marshal', 'Sky Marshal']
 
-export const STAR_NAMES = 'Achernar,Agrippa,Alamo,Antietam,Bastogne,Belisar,Bismuth,Borodin,Cannae,Carillon,Catawba,Corregidor,Dakota,Deneb Minor,Drake,Dunkirk,Eisenhut,Fomalhaut,Gallipol,Gettys,Halcyon,Hastings,Inchon,Iwo Prime,Jericho,Kadesh,Khe Sanh,Kursk,Lepanto,Leyte,Lodi,Maginot,Marengo,Marne,Megiddo,Midway,Nineveh,Okinawa Deep,Ortona,Palisade,Pelelu,Pharsal,Plataea,Poitiers,Port Heron,Ramillies,Rorke,Salamis,Saratoga,Sedan,Shiloh,Tannhaus,Tarawa,Tobruk,Trafalgar,Valmy,Verdun,Vimy,Waterloo,Yorktown,Zama,Zulu Reach'.split(',')
-export const HOME_NAMES = { republic: 'New Geneva', vermilion: 'Redmaw', ochre: 'Skitter', viridian: 'Rotglass', ballot: 'Suffrage', carthage: 'Carthage', quiet: 'Stillpoint' }
-
 // Climate names double as planet sprite names.
 export function climate(p) {
   if (p.t < -70) return 'ice'

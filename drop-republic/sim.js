@@ -1,5 +1,6 @@
 // The simulation. No DOM in here, so it runs headless in tests. All state is plain data and saves as JSON.
-import { TECH_IDS, TECH_MAX, techCost, HULLS, HULL_IDS, BUILDINGS, buildingCost, lift, rangeAt, speedAt, FACTIONS, LEVELS, SIZES, HONOUR_STEPS, DOCTRINES, STAR_NAMES, thrift, PROTOTYPE, FORTS, HOME_NAMES } from './data.js'
+import { TECH_IDS, TECH_MAX, techCost, HULLS, HULL_IDS, BUILDINGS, buildingCost, lift, rangeAt, speedAt, FACTIONS, LEVELS, SIZES, HONOUR_STEPS, DOCTRINES, thrift, PROTOTYPE, FORTS } from './data.js'
+import { STARS, TARGETS, HEROES, BATTLES, HOMES } from './names.js'
 import { SpaceBattle, GroundBattle } from './battle.js'
 import { think, foreignDrop } from './ai.js'
 
@@ -11,22 +12,22 @@ export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 
 export class Sim {
   constructor(o = {}) {
-    if (o.save) { Object.assign(this, JSON.parse(o.save)); this.index(); this.number(); return }
+    if (o.save) { Object.assign(this, JSON.parse(o.save)); this.index(); this.number(); this.chart(); return }
     const { seed = Date.now() >>> 0, size = 'medium', shape = 'cloud', foes = ['vermilion', 'ballot'], level = 'trooper', mission = null, tweak = {} } = o
     this.v = 1; this.seed = seed; this.rs = seed >>> 0 || 1
     this.size = size; this.shape = shape; this.level = level; this.mission = mission; this.tweak = tweak
     this.turn = 1; this.over = null; this.nextId = 1; this.news = []; this.stats = { battles: 0, won: 0, kills: 0, lost: 0, drops: 0, taken: 0, history: [] }
     this.planets = []; this.fleets = []; this.players = []; this.seen = {}
     this.generate(tweak.n || SIZES[size].n, shape, ['republic', ...foes])
-    this.setup(); this.index(); this.look()
+    this.setup(); this.index(); this.look(); this.planets.forEach(p => this.label(p))
   }
   // Mission extras: the marked world, the brain bug, a spell of peace.
   setup() {
     const T = this.tweak, home = this.planets.find(p => p.home === 0), foe = this.planets.find(p => p.home === 1)
-    if (T.mark === 'foe') { foe.mark = 1; if (T.brain) { foe.brain = 1; foe.name = 'Redmaw' } }
+    if (T.mark === 'foe') { foe.mark = 1; if (T.brain) { foe.brain = 1 } }
     if (T.mark === 'front') {
       const p = this.planets.filter(p => p.owner < 0 && !p.gift && dist(p, home) > 6).sort((a, b) => Math.abs(dist(a, home) - dist(a, foe) * .9) - Math.abs(dist(b, home) - dist(b, foe) * .9))[0]
-      Object.assign(p, { mark: 1, name: 'Fort Heinrich', owner: 0, pop: 30, t: 24, g: 1, size: 70, foundry: 1, battery: 2, barracks: 2, troops: 6, metal: 160 }); p.bat = this.batteryMax(p); this.addShips(p, 0, ['frigate', 'destroyer', 'fort'])
+      Object.assign(p, { mark: 1, owner: 0, pop: 30, t: 24, g: 1, size: 70, foundry: 1, battery: 2, barracks: 2, troops: 6, metal: 160 }); p.names[0] = 'Fort Heinrich'; p.bat = this.batteryMax(p); this.addShips(p, 0, ['frigate', 'destroyer', 'fort'])
     }
   }
   index() { this.pid = new Map(this.planets.map(p => [p.id, p])) }
@@ -36,7 +37,30 @@ export class Sim {
   pick(l) { return l[this.rand() * l.length | 0] }
   me() { return this.players[0] }
   planet(id) { return this.pid.get(id) }
-  tell(k, d = {}) { this.news.push({ k, turn: this.turn, ...d }) }
+  // News keeps the name a world had when it happened.
+  tell(k, d = {}) { this.news.push({ k, turn: this.turn, ...(d.p ? { at: this.planet(d.p).name } : {}), ...d }) }
+
+  // ---------- names ----------
+  // Names come from the seed and the world, not from the dice, so they can never change how a war goes.
+  dice(...n) { let h = this.seed | 0; for (const v of n) { h = Math.imul(h ^ v, 0x5bd1e995); h ^= h >>> 15; h = Math.imul(h, 0x27d4eb2f); h ^= h >>> 13 } return h >>> 0 }
+  // Somewhere in the list at random, then along it to the first name no world has had.
+  unused(l, ...n) { const used = new Set(this.planets.flatMap(p => Object.values(p.names))), at = this.dice(...n) % l.length; for (let i = 0; i < l.length; i++) { const s = l[(at + i) % l.length]; if (!used.has(s)) return s } return 'New ' + l[at] }
+  // What a side calls a world. -1 is nobody: a star and a number.
+  called(p, o) {
+    if (p.names[o]) return p.names[o]
+    if (o < 0) { const stars = this.planets.flatMap(q => q.names[-1] ? [q.names[-1].replace(/ \d+$/, '')] : []), l = STARS.filter(s => !stars.includes(s)); return p.names[-1] = `${l[this.dice(p.id, 1) % l.length]} ${2 + this.dice(p.id, 2) % 8}` }
+    const P = this.players[o]; if (P.kind !== 'bug') return p.names[o] = this.unused(HEROES[P.f], p.id, 3, o)
+    // Every swarm has its own word, so two broods are never confused over the radio.
+    const word = TARGETS[(this.dice(4) + o * 5) % TARGETS.length]
+    return p.names[o] = p.home === o ? `${word} Prime` : this.unused(Array.from({ length: 81 }, (_, i) => `${word} ${1 + i / 9 | 0}-${1 + i % 9}`), p.id, 5)
+  }
+  // A world goes by the name we know it under. An unmapped one keeps its star, whoever may be living there. Once we have named a world we never call it anything else.
+  label(p) { const s = this.seen[p.id], o = p.mark ? p.owner : s ? s.owner : -1; p.name = p.names[0] || (o === 0 ? p.name || this.called(p, -1) : this.called(p, o)) }
+  nameless() { return this.planets.filter(p => p.owner === 0 && !p.names[0]) }
+  honours(p) { const l = Object.keys(BATTLES), out = []; for (let i = 0; out.length < 3; i++) { const s = this.unused(l, p.id, 6, i); if (!out.includes(s)) out.push(s) } return out }
+  christen(p, name) { if (p.owner !== 0 || p.names[0] || !this.honours(p).includes(name)) return false; p.names[0] = p.name = name; return true }
+  // Games saved before worlds had several names: ours keep the ones they have.
+  chart() { if (this.planets.every(p => p.names)) return; for (const p of this.planets) { p.names = {}; if (p.owner === 0 || p.home === 0 || p.name === 'Fort Heinrich') p.names[0] = p.name; else if (HOMES[this.players[p.home]?.f]) p.names[p.home] = p.name } for (const p of this.planets) this.label(p) }
 
   // ---------- the map ----------
   generate(n, shape, factions) {
@@ -56,13 +80,15 @@ export class Sim {
     // Every home gets three neighbours within first reach.
     const kept = new Set(homes)
     for (const h of homes) for (const p of pts.filter(p => !kept.has(p)).sort((a, b) => dist(a, h) - dist(b, h)).slice(0, 3)) { const d = dist(p, h); kept.add(p); if (d > 5.8) { p.x = h.x + (p.x - h.x) * 5.8 / d; p.y = h.y + (p.y - h.y) * 5.8 / d } }
-    const names = [...STAR_NAMES].sort(() => this.rand() - .5)
-    for (const p of pts) this.planets.push({ id: this.nextId++, name: names.pop() || 'Outpost ' + this.nextId, x: round1(p.x), y: round1(p.y), size: Math.round(this.r(28, 118)), g: round1(Math.exp(this.r(-1, .95))), t: Math.round(this.r(-105, 165)), metal: Math.round(this.r(40, 230) * (this.rand() < .18 ? 2.4 : 1)), owner: -1, pop: 0, fund: 'both', foundry: 0, battery: 0, barracks: 0, troops: 0, queue: [], bat: 0 })
+    // Names used to be dealt here. The shuffle stays, because every mission's map is laid out by the dice that follow it.
+    Array.from({ length: 62 }, (_, i) => i).sort(() => this.rand() - .5)
+    for (const p of pts) this.planets.push({ id: this.nextId++, name: '', names: {}, x: round1(p.x), y: round1(p.y), size: Math.round(this.r(28, 118)), g: round1(Math.exp(this.r(-1, .95))), t: Math.round(this.r(-105, 165)), metal: Math.round(this.r(40, 230) * (this.rand() < .18 ? 2.4 : 1)), owner: -1, pop: 0, fund: 'both', foundry: 0, battery: 0, barracks: 0, troops: 0, queue: [], bat: 0 })
     const L = LEVELS.find(l => l.id === this.level)
     factions.forEach((f, i) => {
       const F = FACTIONS[f], p = this.planets[pts.indexOf(homes[i])], rich = i ? L.start : (this.tweak.bonus || 0)
       this.players.push({ id: i, f, kind: F.kind, name: F.name, tech: Object.fromEntries(TECH_IDS.map(t => [t, 1 + (rich > 1 ? 1 : 0)])), prog: Object.fromEntries(TECH_IDS.map(t => [t, 0])), focus: { range: 2, speed: 1, guns: 2, shields: 2, mini: 1, suits: 1, radical: 1 }, budget: { save: 40, tech: 30, colony: 30 }, cr: 160 + rich * 120, metal: 70 + rich * 40, blue: {}, honour: 0, doctrines: [], alive: true, ai: {}, last: {} })
-      Object.assign(p, { name: HOME_NAMES[f], owner: i, pop: 78, size: 100, g: F.ideal.g, t: F.ideal.t, metal: 420, foundry: 2 + (rich > 1), battery: 1, barracks: 1, troops: 3, home: i })
+      Object.assign(p, { owner: i, pop: 78, size: 100, g: F.ideal.g, t: F.ideal.t, metal: 420, foundry: 2 + (rich > 1), battery: 1, barracks: 1, troops: 3, home: i })
+      if (HOMES[f]) p.names[i] = HOMES[f]
       p.bat = this.batteryMax(p)
       this.addShips(p, i, ['scout', 'scout', 'frigate', 'colony', ...(rich ? ['frigate', 'destroyer'] : [])])
       // Two decent worlds close by, so nobody starts in a desert.
@@ -423,6 +449,7 @@ export class Sim {
   glimpse(p) {
     const fl = this.fleets.filter(f => f.at === p.id && f.owner).map(f => ({ owner: f.owner, ships: f.ships.reduce((m, s) => (m[s.k] = (m[s.k] || 0) + 1, m), {}), v: this.power(f).v }))
     this.seen[p.id] = { turn: this.turn, owner: p.owner, pop: p.pop, t: p.t, metal: p.metal, foundry: p.foundry, battery: p.battery, bat: p.bat, barracks: p.barracks, troops: p.troops, fleets: fl, guard: p.owner > 0 ? this.guard(p) : null }
+    this.label(p)
   }
   look() {
     const eyes = [...this.planets.filter(p => p.owner === 0).map(p => ({ x: p.x, y: p.y, r: 5 + .5 * this.me().tech.range })), ...this.fleets.filter(f => f.owner === 0).map(f => ({ x: f.x, y: f.y, r: f.ships.some(s => s.k === 'scout') ? 4.6 : 2.6 }))]

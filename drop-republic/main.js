@@ -1,6 +1,7 @@
 // The screens. Rules live in sim.js; this file asks questions, shows answers and passes orders along.
 import { Sim, dist } from './sim.js'
 import { TECHS, TECH_IDS, TECH_MAX, techCost, HULLS, HULL_IDS, HULL_NAMES, HULL_BLURB, BUILDINGS, buildingCost, FACTIONS, FOES, LEVELS, SIZES, SHAPES, DOCTRINES, HONOUR_STEPS, MARKS, climate, rangeAt } from './data.js'
+import { BATTLES } from './names.js'
 import { MISSIONS, missionOptions, medals, randomMission } from './campaign.js'
 import { story, works, MANUAL } from './news.js'
 import { load, pic, canvas, paintBall } from './art.js'
@@ -223,6 +224,17 @@ async function vote() {
   while (S.votes() > 0) { const k = await ask(`${cast({ face: 'marshal', title: 'The veterans vote' }, 'Senate')}<div class="body"><p>Service guarantees citizenship. Choose the doctrine that wins the ballot. It lasts for the rest of the war.</p>${S.ballot().map(k => `<button class="pickd" data-act="answer" data-arg="${k}"><b>${DOCTRINES[k].name}</b>${DOCTRINES[k].text}</button>`).join('')}</div>`); S.adopt(k); sfx('medal') }
   save(); draw()
 }
+// Every world we take is named after a battle, and the commander on the spot chooses which.
+async function christen(news = []) {
+  const out = []
+  for (const p of S?.nameless() || []) {
+    const was = p.name, won = news.some(e => e.k === 'ground' && e.p === p.id)
+    const name = await ask(`${cast({ face: won ? 'sergeant' : 'marshal', title: `${was} is ours` }, 'Ministry of Names')}<div class="body"><p>${won ? 'A target number will not do for a world we bled for.' : 'A number will not do for a world with our flag on it.'} The Republic names its worlds after great battles. Which will it be, commander?</p>${S.honours(p).map(n => `<button class="pickd" data-act="answer" data-arg="${n}"><b>${n}</b>${BATTLES[n]}</button>`).join('')}</div>`)
+    if (S.christen(p, name)) { sfx('medal'); out.push({ tone: 'good', face: 'anchor', title: `${was} is now ${name}`, text: `Named for the battle: ${BATTLES[name]}.`, p: p.id }) }
+    save(); draw()
+  }
+  return out
+}
 function manual() { modal(`${cast({ face: 'sergeant', title: 'Would you like to know more?' }, 'Field manual')}<div class="body">${MANUAL.map(([t, i, x]) => `<div class="row" style="align-items:flex-start"><span style="width:${i.startsWith('face') ? 64 : 34}px;flex:none;overflow:hidden;max-height:64px">${pic(i, i.startsWith('face') ? 1 : 1.2)}</span><p class="grow"><span class="gold">${t}</span><br>${x}</p></div>`).join('')}<button class="btn red" data-act="shut">Close</button></div>`) }
 
 // ---------- battle ----------
@@ -274,8 +286,11 @@ async function endTurn() {
   unread = wire.length; busy = false; save(); draw()
   if (S.over) return finish()
   if (wire.some(e => e.sting)) sting('news')
+  // The naming says for itself that a world was settled or taken, so those stories go to the log alone.
+  const named = await christen(S.news), told = new Set(named.map(e => e.p))
+  if (named.length) { if (S.log?.at(-1)?.turn !== S.turn) S.log = [...(S.log || []), { turn: S.turn, items: [] }]; S.log.at(-1).items.push(...named); unread += named.length; save(); draw() }
   if (S.votes() > 0) await vote()
-  notify(wire.filter(e => !e.vote)); ticker()
+  notify([...named, ...wire.filter(e => !e.vote && !(told.has(e.p) && ['settle', 'ground'].includes(e.raw?.k)))]); ticker()
 }
 const save = () => { if (S && !S.over) store.set('save', { sim: S.save(), name: S.name }) }
 async function finish() {
@@ -321,7 +336,7 @@ const ACT = {
   hull(k) { openHull = openHull === k ? null : k; if (openHull) { const { k: _, proto, ...b } = S.blueprint(0, k); draft = { k, ...b } } sfx('tap'); draw() }, dial(t, d) { draft[t] += d; sfx('tap'); draw() }, newest() { draft = { k: openHull, ...S.newest(0, openHull) }; sfx('tap'); draw() }, adopt() { S.design(0, openHull, draft); openHull = null; sfx('ok'); save(); draw() },
   fights(k) { profile.fights = k; keep(); sfx('tap'); draw() }, audio(k) { unlock(); toggle(k); sfx('tap'); S ? draw() : titlePage() }, manual() { sfx('open', .6); manual() }, quit() { save(); sfx('tap'); toTitle() },
   answer(v) { sfx('ok', .7); answer?.(v) },
-  page(k) { unlock(); if (page === 'press') music('title'); sfx('ok'); page = k; titlePage() }, resume() { const s = store.get('save', null); try { S = new Sim({ save: s.sim }); sfx('turn'); enter() } catch { store.drop('save'); titlePage() } }, mission(i) { sfx('turn'); mission(+i) },
+  page(k) { unlock(); if (page === 'press') music('title'); sfx('ok'); page = k; titlePage() }, resume() { const s = store.get('save', null); try { S = new Sim({ save: s.sim }); sfx('turn'); enter(); christen() } catch { store.drop('save'); titlePage() } }, mission(i) { sfx('turn'); mission(+i) },
   set(a) { const [k, v] = a.split(':'); if (k === 'foes') { const l = setup.foes; setup.foes = l.includes(v) ? l.length > 1 ? l.filter(f => f !== v) : l : [...l, v].slice(-SIZES[setup.size].foes) } else { setup[k] = v; setup.foes = setup.foes.slice(0, SIZES[setup.size].foes) } store.set('setup', setup); sfx('tap'); const e = $('#title .scroll'), y = e.scrollTop; titlePage(); $('#title .scroll').scrollTop = y },
   skirmish() { sfx('turn'); begin({ size: setup.size, shape: setup.shape, level: setup.level, foes: setup.foes }) },
   random() { const m = randomMission(Math.random, FOES); sfx('turn'); begin({ ...m, level: setup.level, mission: { goal: m.goal, name: m.name }, brief: `Your posting has come through. Opposition: ${m.foes.map(f => FACTIONS[f].name).join(', ')}. ${FACTIONS[m.foes[0]].blurb}` }) },

@@ -3,6 +3,7 @@ import { Sim, dist } from '../sim.js'
 import { SpaceBattle, GroundBattle } from '../battle.js'
 import { MISSIONS, missionOptions, medals, randomMission } from '../campaign.js'
 import { FOES, HULLS, FORTS, HONOUR_STEPS } from '../data.js'
+import { STARS, HEROES, BATTLES } from '../names.js'
 import { botTurn } from './bot.js'
 let bad = 0
 const ok = (v, what) => { if (!v) bad++; console.log(`${v ? 'ok  ' : 'FAIL'} ${what}`) }
@@ -58,6 +59,20 @@ const home = S => S.planets.find(p => p.home === 0)
   const [a, b] = f.ships.filter(s => s.k === 'frigate'), r = S.fleetRange(0, [b]); ok(S.fleetRange(0, [a, b]) === S.fleetRange(0, [a]) && r > S.fleetRange(0, [a]), 'a mixed fleet goes only as far as its shortest-ranged ship')
   ok(S.rangeNeeded('frigate', r) === 3 && S.rangeNeeded('frigate', r + .1) === 4 && S.rangeNeeded('frigate', 99) === 0, 'the range a trip needs is worked out right')
   let same = true; for (const q of S.planets) if (q.owner !== 0) same &&= S.inRange(0, [b], q) === (S.nearest(0, q).d <= r + .01); ok(same, 'the distance on screen agrees with the range rule')
+}
+{ // names
+  const all = [STARS, ...Object.values(HEROES), Object.keys(BATTLES)]; ok(all.every(l => new Set(l).size === l.length && l.length >= 38) && Object.values(BATTLES).every(v => /, (AD )?\d+( BC)?$/.test(v)), `the lists hold no doubles, and ${Object.keys(BATTLES).length} battles have a place and a year`)
+  let secret = true, themed = true, own = true, clash = 0, n = 0
+  for (let i = 0; i < 12; i++) {
+    const S = new Sim({ seed: i * 53 + 2, size: 'large', foes: [FOES[i % 6], FOES[(i + 1) % 6], FOES[(i + 3) % 6]] })
+    for (let t = 0; t < 45 && !S.over; t++) {
+      botTurn(S); S.endTurn(); for (const p of S.nameless()) { own &&= S.honours(p).length === 3; own &&= S.christen(p, S.honours(p)[1]) && p.name in BATTLES && !S.christen(p, S.honours(p)[0]) }
+      for (const p of S.planets) { const s = S.seen[p.id]; if (p.names[0]) { themed &&= p.name === p.names[0]; continue } if (!s || s.owner < 0) secret &&= /^[A-Z][a-z]+ [2-9]$/.test(p.name); else { const P = S.players[s.owner]; n++; themed &&= P.kind === 'bug' ? /^[A-Z][\w-]+ (Prime|[1-9]-[1-9])$/.test(p.name) : p.home === s.owner || HEROES[P.f].includes(p.name) } }
+    }
+    clash += S.planets.length - new Set(S.planets.map(p => p.name)).size
+  }
+  ok(secret, 'an unmapped or empty world is a star and a number, whoever may be living there'); ok(themed && n > 500, `enemy worlds are named in the manner of their owners (${n} looked at)`); ok(own, 'we choose one battle of three, once'); ok(!clash, 'no two worlds share a name')
+  const S = fresh(), p = home(S), q = S.planets.find(q => q.owner < 0), old = JSON.parse(S.save()); for (const w of old.planets) { delete w.names; w.name = 'Old ' + w.id } const T = new Sim({ save: JSON.stringify(old) }); ok(T.planet(p.id).name === 'Old ' + p.id && T.planet(q.id).name !== 'Old ' + q.id && !T.nameless().length, 'in older saves our worlds keep their names')
 }
 { // saves
   const S = fresh({ foes: ['ochre', 'quiet'] }); for (let i = 0; i < 25; i++) { botTurn(S); S.endTurn() }

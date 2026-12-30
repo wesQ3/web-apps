@@ -18,7 +18,7 @@ export const MISSIONS = [
   { id: 8, name: 'Two fronts', seed: 88, n: 18, shape: 'lanes', foes: ['vermilion', 'ballot'], level: 'trooper', goal: { k: 'conquer' }, par: 100, tweak: { bonus: 1 },
     brief: 'The rebels claim the bugs would leave us alone if we left them alone. The bugs have declined to comment. Destroy both.' },
   { id: 9, name: 'Capture the thinker', seed: 93, n: 16, shape: 'spiral', foes: ['vermilion'], level: 'trooper', goal: { k: 'brain' }, limit: 120, par: 75, tweak: { mark: 'foe', brain: 1 },
-    brief: 'Something down there is doing their thinking for them, and we want it alive. Do not bombard the world of Redmaw to ash. Land, and bring the brain home.' },
+    brief: 'Something down there is doing their thinking for them, and we want it alive. Do not bombard their home world to ash. Land, and bring the brain home.' },
   { id: 10, name: 'Hoppers', seed: 104, n: 20, shape: 'cloud', foes: ['ochre', 'ochre'], level: 'trooper', goal: { k: 'colonies', n: 14 }, limit: 110, par: 80, tweak: {},
     brief: 'Two swarms of Brood Ochre are settling everything that stands still. Hold fourteen worlds before they do.' },
   { id: 11, name: 'The loud pacifists', seed: 117, n: 18, shape: 'ring', foes: ['quiet'], level: 'veteran', goal: { k: 'capture' }, par: 90, tweak: { mark: 'foe' },
