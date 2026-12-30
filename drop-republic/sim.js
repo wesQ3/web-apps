@@ -5,11 +5,13 @@ import { think, foreignDrop } from './ai.js'
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const round1 = v => Math.round(v * 10) / 10
+// What sets one design of a hull apart from another.
+const spec = (k, b) => { const H = HULLS[k]; return [H.gun ? b.guns : 0, b.shields, H.range ? b.range : 0, H.range ? b.speed : 0, b.mini].join() }
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 
 export class Sim {
   constructor(o = {}) {
-    if (o.save) { Object.assign(this, JSON.parse(o.save)); this.index(); return }
+    if (o.save) { Object.assign(this, JSON.parse(o.save)); this.index(); this.number(); return }
     const { seed = Date.now() >>> 0, size = 'medium', shape = 'cloud', foes = ['vermilion', 'ballot'], level = 'trooper', mission = null, tweak = {} } = o
     this.v = 1; this.seed = seed; this.rs = seed >>> 0 || 1
     this.size = size; this.shape = shape; this.level = level; this.mission = mission; this.tweak = tweak
@@ -96,7 +98,19 @@ export class Sim {
   isNew(o, k) { return !!this.players[o].blue[k]?.proto }
   newest(o, k) { const T = this.players[o].tech; return { range: T.range, speed: T.speed, guns: T.guns, shields: T.shields, mini: Math.min(T.mini - 1, k === 'colony' ? 3 : 99) } }
   stale(o, k) { const b = this.blueprint(o, k), n = this.newest(o, k), H = HULLS[k]; return n.shields - b.shields + n.mini - b.mini + (H.gun ? n.guns - b.guns : 0) + (H.range ? n.range - b.range + n.speed - b.speed : 0) }
-  design(o, k, d) { const T = this.players[o].tech, c = t => clamp(Math.round(d[t] || 1), 1, T[t]); this.players[o].blue[k] = { range: c('range'), speed: c('speed'), guns: c('guns'), shields: c('shields'), mini: clamp(Math.round(d.mini || 0), 0, T.mini - 1), proto: true } }
+  design(o, k, d) {
+    const P = this.players[o], T = P.tech, c = t => clamp(Math.round(d[t] || 1), 1, T[t]), b = { range: c('range'), speed: c('speed'), guns: c('guns'), shields: c('shields'), mini: clamp(Math.round(d.mini || 0), 0, T.mini - 1), proto: true }
+    const now = spec(k, this.blueprint(o, k)), l = this.marks(o, k); if (spec(k, b) === now) return false
+    // A drawing that never left the drawing board gives its number back.
+    if (l.length > 1 && l.at(-1) === now && !this.afloat(o).some(s => s.k === k && spec(k, s) === now)) l.pop()
+    P.blue[k] = b; if (!l.includes(spec(k, b))) l.push(spec(k, b)); return true
+  }
+  // Every design of a hull has a number, so old ships and new ones can be told apart. Ships keep the design they were built to.
+  marks(o, k) { const M = this.players[o].marks ??= {}; return M[k] ??= [spec(k, { range: 1, speed: 1, guns: 1, shields: 1, mini: 0 })] }
+  mark(o, s) { const l = this.marks(o, s.k), i = l.indexOf(spec(s.k, s)); return i < 0 ? l.length + 1 : i + 1 }
+  afloat(o) { return [...this.fleets.filter(f => f.owner === o).flatMap(f => f.ships), ...this.planets.filter(p => p.owner === o).flatMap(p => p.queue.filter(q => q.ship).map(q => ({ id: Infinity, ...q.ship })))] }
+  // Games saved before designs had numbers get them here, oldest ships first.
+  number() { for (const P of this.players) if (!P.marks) { P.marks = {}; for (const s of [...this.afloat(P.id).sort((a, b) => a.id < b.id ? -1 : 1), ...Object.keys(P.blue).map(k => this.blueprint(P.id, k))]) { const l = this.marks(P.id, s.k); if (!l.includes(spec(s.k, s))) l.push(spec(s.k, s)) } } }
   price(o, k) { const c = this.cost(o, k), x = this.isNew(o, k) ? PROTOTYPE : 1; return { cr: c.cr * x, metal: c.metal, proto: x > 1 } }
   cost(o, k, b = this.blueprint(o, k)) {
     const H = HULLS[k], lv = (H.gun ? b.guns : 1) + b.shields + (H.range ? b.range * .5 + b.speed * .5 : 1) - 3
@@ -122,6 +136,10 @@ export class Sim {
     if (p.owner >= 0) { gun += this.batteryGun(p) * 1.1; hp += p.bat }
     return { v: Math.sqrt(gun * hp), gun, hp, ground: p.owner >= 0 ? (p.troops + this.militia(p) * .62) * this.troopLift(p.owner) * 1.08 : 0 }
   }
+  // Range is counted from the closest colony, wherever the fleet itself may be.
+  nearest(o, dest) { let d = Infinity, p = null; for (const q of this.planets) if (q.owner === o && q !== dest && dist(q, dest) < d) { d = dist(q, dest); p = q } return p && { p, d } }
+  // The range technology a hull needs to cover d light-years, or 0 if no amount will do.
+  rangeNeeded(k, d) { for (let lv = 1; lv <= TECH_MAX; lv++) if (HULLS[k].range * rangeAt(lv) + .01 >= d) return lv; return 0 }
   inRange(o, ships, dest) { const r = this.fleetRange(o, ships); return this.planets.some(p => p.owner === o && dist(p, dest) <= r + .01) }
 
   // ---------- orders ----------
@@ -244,6 +262,7 @@ export class Sim {
   endTurn(decide) { const g = this.playTurn(); let s = g.next(); while (!s.done) { if (s.value.battle) s.value.battle.run(); s = g.next(s.value.drop ? decide ? decide(s.value) : true : undefined) } }
   dock(f) {
     const p = this.planet(f.arrive), g = this.fleets.find(q => q !== f && q.owner === f.owner && q.at === p.id)
+    if (!f.owner) this.tell('arrive', { p: p.id, ships: f.ships.map(s => ({ k: s.k, mark: this.mark(0, s) })), troops: f.troops })
     delete f.arrive; delete f.to; delete f.from; delete f.speed; f.at = p.id; f.fresh = true
     if (g) { g.ships.push(...f.ships); g.troops += f.troops; g.fresh = true; this.fleets = this.fleets.filter(q => q !== f) }
   }
@@ -394,7 +413,7 @@ export class Sim {
         if (q.left > .01) break
         p.queue.shift()
         if (q.ship) { if (q.k === 'colony') p.pop = Math.max(4, p.pop - HULLS.colony.pop * .6); this.addShips(p, o, [{ id: this.nextId++, ...q.ship, hp: 1 }]) } else { p[q.k]++; if (q.k === 'battery') p.bat = this.batteryMax(p) }
-        if (!o) this.tell('built', { p: p.id, what: q.k })
+        if (!o) this.tell('built', { p: p.id, what: q.k, mark: q.ship ? this.mark(0, { ...q.ship }) : 0 })
       }
       const f = this.fleetAt(o, p.id); if (f) for (const s of f.ships) s.hp = Math.min(1, s.hp + .25 + .08 * p.foundry)
     }

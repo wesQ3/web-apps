@@ -49,6 +49,16 @@ const home = S => S.planets.find(p => p.home === 0)
   const b = new SpaceBattle({ rand: S.rand, a: { kind: 'republic', ships: mk(3), nukes: 0 }, b: { kind: 'bug', ships: mk(9), nukes: 0 } }); b.order(0, 'withdraw'); b.run(); ok(b.winner === 1 && b.units.some(u => u.side === 0 && u.hp > 0), 'a fleet can withdraw')
   const g = new GroundBattle({ rand: S.rand, a: { kind: 'republic', regs: 6, lift: 1 }, b: { kind: 'bug', regs: 3, militia: 0, lift: 1 } }); while (g.t < 2.8) g.step(); g.order(0, 'withdraw'); g.run(); ok(g.left(0) > 2, `retrieval brings troopers home (${g.left(0).toFixed(1)} of 6)`)
 }
+{ // old ships and new ones
+  const S = fresh(), p = home(S), P = S.me(), f = S.fleetAt(0, p.id), mk = () => f.ships.filter(s => s.k === 'frigate').map(s => S.mark(0, s)).join(); P.cr = 5000; P.metal = 900; P.tech.range = 3
+  ok(S.design(0, 'frigate', S.blueprint(0, 'frigate')) === false && !S.isNew(0, 'frigate'), 'adopting the same drawing changes nothing and costs nothing')
+  S.design(0, 'frigate', { range: 2 }); S.design(0, 'frigate', { range: 3 }); ok(S.mark(0, S.blueprint(0, 'frigate')) === 2, 'a design nobody built gives its number back')
+  S.build(0, p, 'frigate'); for (let i = 0; i < 2; i++) S.endTurn(); ok(mk() === '1,2', `a new frigate stays apart from the old one (Mk ${mk()})`)
+  const old = JSON.parse(S.save()); for (const q of old.players) delete q.marks; const T = new Sim({ save: JSON.stringify(old) }), g = T.fleetAt(0, p.id); ok(g.ships.filter(s => s.k === 'frigate').map(s => T.mark(0, s)).join() === '1,2', 'saves from before design numbers get them on loading')
+  const [a, b] = f.ships.filter(s => s.k === 'frigate'), r = S.fleetRange(0, [b]); ok(S.fleetRange(0, [a, b]) === S.fleetRange(0, [a]) && r > S.fleetRange(0, [a]), 'a mixed fleet goes only as far as its shortest-ranged ship')
+  ok(S.rangeNeeded('frigate', r) === 3 && S.rangeNeeded('frigate', r + .1) === 4 && S.rangeNeeded('frigate', 99) === 0, 'the range a trip needs is worked out right')
+  let same = true; for (const q of S.planets) if (q.owner !== 0) same &&= S.inRange(0, [b], q) === (S.nearest(0, q).d <= r + .01); ok(same, 'the distance on screen agrees with the range rule')
+}
 { // saves
   const S = fresh({ foes: ['ochre', 'quiet'] }); for (let i = 0; i < 25; i++) { botTurn(S); S.endTurn() }
   const T = new Sim({ save: S.save() }); for (let i = 0; i < 15; i++) { botTurn(S); S.endTurn(); botTurn(T); T.endTurn() } ok(S.save() === T.save(), 'a loaded game plays on identically')

@@ -5,6 +5,7 @@ import { MISSIONS, missionOptions, medals, randomMission } from './campaign.js'
 import { story, works, MANUAL } from './news.js'
 import { load, pic, canvas, paintBall } from './art.js'
 import * as heads from './heads.js'
+import { explain, groups, tally as tallied, tooFar, reach, ly, cap as upper } from './facts.js'
 import { MapView } from './view.js'
 import { Stage } from './stage.js'
 import { drawTitle } from './title.js'
@@ -17,7 +18,7 @@ const profile = Object.assign({ medals: {}, wins: 0, fights: 'ask' }, store.get(
 const keep = () => store.set('profile', profile)
 const setup = Object.assign({ size: 'medium', shape: 'cloud', level: 'recruit', foes: ['vermilion', 'ballot'] }, store.get('setup', {}))
 
-let S = null, view, sheet = null, sel = null, tab = 'world', order = null, busy = false, stage = null, fast = 1, wire = [], page = 'press', drawn = null, tipOff = '', openHull = null, selFleet = null
+let S = null, view, sheet = null, sel = null, tab = 'world', order = null, busy = false, stage = null, fast = 1, fact = null, unread = 0, page = 'press', drawn = null, tipOff = '', openHull = null, selFleet = null
 const low = $('#low'), high = $('#high')
 
 // ---------- small pieces ----------
@@ -35,18 +36,27 @@ function hud() {
   const P = plan(), F = S.forecast(0), g = S.goal(), lim = S.mission?.limit
   $('#hud').innerHTML = `<div class="bar"><button data-act="sheet" data-arg="treasury"><span class="num gold">${N(P.cr)} cr</span><small class="num ${F.net < 0 ? 'bad' : ''}">${sign(F.save)} a turn</small></button><button data-act="sheet" data-arg="treasury"><span class="num">${N(P.metal)} metal</span><small class="num">${sign(F.metal)} a turn</small></button><div class="goal"><small>Turn ${S.turn}${lim ? ` of ${lim}` : ''}</small><span>${g.text}${g.need > 1 ? ` <b class="gold num">${N(g.now)}/${N(g.need)}</b>` : ''}</span></div><button class="menu" data-act="sheet" data-arg="menu" aria-label="Menu"><i></i><i></i><i></i></button></div>`
   const votes = S.votes() > 0
-  $('#dock').innerHTML = [['worlds', 'Worlds', 'icon.pop'], ['fleets', 'Fleets', 'icon.speed'], ['science', 'Science', 'icon.radical'], ['designs', 'Shipyard', 'icon.foundry']].map(([k, n, i]) => `<button data-act="sheet" data-arg="${k}" class="${sheet === k ? 'sel' : ''}">${pic(i)}${n}</button>`).join('') + `<button class="end" data-act="${votes ? 'vote' : 'end'}" ${busy ? 'disabled' : ''}><span style="margin:auto">${votes ? 'Cast vote' : 'End turn'}</span></button>`
+  $('#dock').innerHTML = [['worlds', 'Worlds', 'icon.pop'], ['fleets', 'Fleets', 'icon.speed'], ['science', 'Science', 'icon.radical'], ['designs', 'Shipyard', 'icon.foundry'], ['log', 'Log', 'icon.news']].map(([k, n, i]) => `<button data-act="sheet" data-arg="${k}" class="${sheet === k ? 'sel' : ''}">${pic(i)}${n}${k === 'log' && unread ? `<b class="badge">${unread}</b>` : ''}</button>`).join('') + `<button class="end" data-act="${votes ? 'vote' : 'end'}" ${busy ? 'disabled' : ''}><span style="margin:auto">${votes ? 'Cast vote' : 'End turn'}</span></button>`
 }
-// One story at a time under the bar. Tapping it opens the bulletin.
+// What happened this turn floats past under the bar and fades by itself. The log keeps all of it.
+const airborne = () => $('#wire .toast')
+function notify(l) {
+  const w = $('#wire'), show = l.slice(0, l.length > 4 ? 3 : 4), more = l.length - show.length
+  w.innerHTML = [...show, ...(more ? [{ title: `${more} more in the log`, tone: 'info' }] : [])].map(e => `<button class="toast ${e.tone}" data-act="log">${e.title}</button>`).join('')
+  w.querySelectorAll('.toast').forEach((e, i) => setTimeout(() => { e.classList.add('out'); setTimeout(() => { e.remove(); ticker() }, 450) }, 3600 + i * 700 + (show[i]?.big ? 1800 : 0)))
+}
+let said = {}
 function ticker() {
-  const w = $('#wire'), tip = !wire.length && !order && !busy ? advice() : null, e = wire[0]
-  if (!e && !tip) { w.innerHTML = ''; return }
-  w.innerHTML = e ? `<button data-act="bulletin" class="${e.tone}"><span class="face">${pic('face.' + e.face)}</span><span class="grow"><b>${e.title}</b><span class="more">Would you like to know more?</span></span><span class="count">${wire.length > 1 ? `+${wire.length - 1}` : ''}</span></button>`
-    : `<button data-act="tip"><span class="face">${pic('face.sergeant')}</span><span class="grow">${tip}</span></button>`
+  if (!S || airborne()) return
+  let tip = !order && !busy ? advice() : null
+  // After the first few turns he says a thing once, gives you time to read it, and gets out of the way.
+  if (tip && S.turn > 3) { if (tip !== said.tip) { said = { tip, turn: S.turn, at: Date.now() }; setTimeout(ticker, 12000) } else if (S.turn > said.turn || Date.now() - said.at > 11500) tip = null }
+  $('#wire').innerHTML = tip ? `<button class="advice" data-act="tip"><span class="face">${pic('face.sergeant')}</span><span class="grow">${tip}</span></button>` : ''
 }
 // The sergeant explains, but only what matters right now, and only to recruits.
+function beyond() { const l = S.planets.filter(p => S.seen[p.id]?.owner > 0); return l.length && l.every(p => S.nearest(0, p)?.d > Math.max(...['frigate', 'destroyer'].map(k => reach(S, S.blueprint(0, k)))) + .01) }
 function advice() {
-  if (S.over || S.turn > 30 || !(S.mission?.id <= 3 || S.mission == null && S.level === 'recruit')) return null
+  if (S.over || sheet === 'log' || S.turn > 30 || !(S.mission?.id <= 3 || S.mission == null && S.level === 'recruit')) return null
   const P = plan(), mine = S.planets.filter(p => p.owner === 0), docked = S.fleets.filter(f => f.owner === 0 && f.at != null), ark = docked.find(f => f.ships.some(s => s.k === 'colony')), flying = S.fleets.some(f => f.owner === 0 && f.at == null && f.ships.some(s => s.k === 'colony')), making = mine.some(p => p.queue.some(q => q.k === 'colony'))
   let t = null
   if (ark && sel !== ark.at) t = `Listen up, recruit! A colony ark is parked at ${S.planet(ark.at).name}. Tap that world.`
@@ -55,6 +65,7 @@ function advice() {
   else if (!making && mine.length < 4 && S.canBuild(0, S.planets.find(p => p.home === 0), 'colony') === '') t = 'We need more worlds! Tap your home world, open Build and order another colony ark.'
   else if (making && S.turn < 12) t = 'The yard is building an ark. End turns until it is ready, and send your scouts somewhere unmapped.'
   else if (P.tech.guns + P.tech.shields > 5 && S.stale(0, 'frigate') > 3 && S.turn < 26) t = 'The eggheads have new toys. Open Shipyard and redraw a hull to use them.'
+  else if (S.turn > 7 && beyond()) t = 'The enemy is out of range. Tap their world, then tap Distance to see what it takes to get there.'
   else if (S.turn > 9 && S.turn < 30 && S.planets.some(p => S.seen[p.id]?.owner > 0)) t = 'That is an enemy world. Warships to clear the sky, transports to take the ground. Bring more than you think you need.'
   return t && t !== tipOff ? t : null
 }
@@ -62,10 +73,13 @@ function advice() {
 // ---------- the lower panel ----------
 function draw() {
   if (!S) return
+  if (sheet === 'log') unread = 0
   hud(); ticker(); $('#sheet').hidden = !sheet; view.sel = sel; view.selFleet = selFleet
+  const p = sheet === 'planet' && S.planet(sel), near = p && p.owner !== 0 && S.nearest(0, p); view.leash = near ? { from: near.p, to: p, d: near.d } : null
   if (!sheet) { drawn = null; return }
   const el = $('#sheet'), key = sheet + (sheet === 'planet' ? sel + tab : '') + (order ? 'o' : ''), top = key === drawn ? el.scrollTop : 0; drawn = key
-  el.innerHTML = `<button class="x" data-act="close" aria-label="Close">×</button>` + ({ planet, worlds, fleets, science, treasury, designs, menu, send, fleet }[sheet] || (() => ''))()
+  el.innerHTML = `<button class="x" data-act="close" aria-label="Close">×</button>` + ({ planet, worlds, fleets, science, treasury, designs, menu, send, fleet, log }[sheet] || (() => ''))()
+  el.classList.toggle('log', sheet === 'log'); if (sheet === 'log') heads.show(el.querySelector('.cast'), el.querySelector('.said')?.textContent)
   el.scrollTop = top; el.querySelectorAll('canvas[data-ball]').forEach(globeDraw)
 }
 function globeDraw(cv) {
@@ -74,14 +88,18 @@ function globeDraw(cv) {
 }
 const suits = p => { const h = S.hab(p, 0); return h > .75 ? ['Paradise', 'good'] : h > .5 ? ['Pleasant', 'good'] : h > .15 ? ['Harsh', 'gold'] : h > -.35 ? ['Outpost only', 'bad'] : ['Hostile', 'bad'] }
 function planet() {
-  const p = S.planet(sel), s = S.seen[p.id], mine = p.owner === 0, f = S.fleetAt(0, p.id); if (!s) return `<header>${globe(p)}<div class="grow"><h2>${p.name}</h2><p class="dim">Unmapped. Send a scout to look at it.</p></div></header>${sendRow(f)}`
+  const p = S.planet(sel), s = S.seen[p.id], mine = p.owner === 0, f = S.fleetAt(0, p.id); if (!s) return `<header>${globe(p)}<div class="grow"><h2>${p.name}</h2><p class="dim">Unmapped. Send a scout to look at it.</p></div></header><div class="stats">${far(p)}</div>${why(p, s)}${sendRow(f)}`
   const o = s.owner >= 0 ? FACTIONS[S.players[s.owner].f] : null, age = S.turn - s.turn, [say, tone] = suits({ ...p, t: s.t }), ideal = FACTIONS.republic.ideal
   const head = `<header>${globe(p)}<div class="grow"><h2>${p.name}</h2><p>${o ? `<span style="color:${o.color}">${o.name}</span>` : 'Unclaimed'}${age > 1 ? `<span class="dim">, last seen ${age} turns ago</span>` : ''}</p><p class="${tone}">${say}${mine || !o ? `<span class="dim"> for our people, room for ${N(S.maxPop({ ...p, t: s.t }, 0) * 1000)}</span>` : ''}</p></div></header>`
-  const stats = `<div class="stats"><div><small>Temperature</small><span class="${Math.abs(s.t - ideal.t) < 25 ? 'good' : Math.abs(s.t - ideal.t) < 60 ? 'gold' : 'bad'}">${N(s.t)}°</span></div><div><small>Gravity</small><span class="${Math.abs(Math.log(p.g)) < .4 ? 'good' : Math.abs(Math.log(p.g)) < .8 ? 'gold' : 'bad'}">${p.g.toFixed(1)} g</span></div><div><small>Metal</small>${N(s.metal)}</div>${s.owner >= 0 ? `<div><small>People</small>${N(s.pop * 1000)}</div>` : ''}${mine ? `<div><small>Income</small><span class="${S.income(p) < 0 ? 'bad' : ''}">${sign(S.income(p))} cr</span></div><div><small>Regiments</small>${p.troops}<span class="dim">/${S.housing(p)}</span></div>` : ''}</div>`
+  const stats = `<div class="stats">${tile('temp', 'Temperature', `<span class="${Math.abs(s.t - ideal.t) < 25 ? 'good' : Math.abs(s.t - ideal.t) < 60 ? 'gold' : 'bad'}">${N(s.t)} °C</span>`)}${tile('gravity', 'Gravity', `<span class="${Math.abs(Math.log(p.g)) < .4 ? 'good' : Math.abs(Math.log(p.g)) < .8 ? 'gold' : 'bad'}">${p.g.toFixed(1)} g</span>`)}${tile('metal', 'Metal', N(s.metal))}${s.owner >= 0 ? tile('people', 'People', N(s.pop * 1000)) : ''}${mine ? tile('income', 'Income', `<span class="${S.income(p) < 0 ? 'bad' : ''}">${sign(S.income(p))} cr</span>`) + tile('troops', 'Regiments', `${p.troops}<span class="dim">/${S.housing(p)}</span>`) : far(p)}</div>${why(p, s)}`
   if (!mine) return head + stats + boots(p, s, f) + intel(p, s) + sendRow(f)
   const t = tab === 'build' ? build(p) : world(p)
   return head + stats + sendRow(f) + `<div class="tabs"><button class="btn ${tab !== 'build' ? 'on' : ''}" data-act="tab" data-arg="world">Colony</button><button class="btn ${tab === 'build' ? 'on' : ''}" data-act="tab" data-arg="build">Build${p.queue.length ? ` (${p.queue.length})` : ''}</button></div>` + t
 }
+// Every figure can be tapped for what it means here.
+const tile = (k, n, v) => `<button data-act="fact" data-arg="${k}" class="${fact === k ? 'on' : ''}" aria-expanded="${fact === k}"><small>${n}</small>${v}</button>`
+const far = p => { const n = S.nearest(0, p); return n ? tile('distance', 'Distance', ly(n.d)) : '' }
+const why = (p, s) => { const t = fact && (s || fact === 'distance') && explain(S, p, s, fact); return t ? `<div class="why">${t}</div>` : '' }
 function intel(p, s) {
   if (s.owner < 0 && !s.fleets?.length) return ''
   const g = s.guard, fl = s.fleets.map(f => `<div class="item"><span class="ic">${pic(`${S.players[f.owner].f}.destroyer`)}</span><span class="grow">${Object.entries(f.ships).map(([k, n]) => `${n} ${HULL_NAMES[S.players[f.owner].kind][k].toLowerCase()}`).join(', ')}</span></div>`).join('')
@@ -95,7 +113,7 @@ function boots(p, s, f) {
     : has('colony') ? '' : f.troops ? 'There is nobody here to fight. It takes a colony ark to settle an empty world, and then these troopers can hold it.' : 'Nobody holds a world from orbit. Send a colony ark to settle this one, and drop troopers to keep it.'
   return t && `<div class="boots">${pic('icon.troops')}<p><b>Only boots on the ground take planets!</b> ${t}</p></div>`
 }
-const sendRow = f => f ? `<div class="row wrap" style="margin-top:10px"><button class="btn red grow" data-act="sendfrom" data-arg="${f.id}">Send fleet <span class="num">(${many(f.ships.length, 'ship')}${f.troops ? `, ${many(f.troops, 'regiment')}` : ''})</span></button>${S.planet(f.at).owner > 0 ? `<button class="btn" data-act="hold" data-arg="${f.id}">${f.hold ? 'Blockading' : 'Bombarding'}</button>` : ''}</div>` : ''
+const sendRow = f => f ? `<p class="small" style="margin-top:10px">In orbit: ${tally(f.ships)}${f.troops ? `, ${many(f.troops, 'regiment')}` : ''}</p><div class="row wrap" style="margin-top:5px"><button class="btn red grow" data-act="sendfrom" data-arg="${f.id}">Send fleet <span class="num">(${many(f.ships.length, 'ship')})</span></button>${S.planet(f.at).owner > 0 ? `<button class="btn" data-act="hold" data-arg="${f.id}">${f.hold ? 'Blockading' : 'Bombarding'}</button>` : ''}</div>` : ''
 function world(p) {
   const F = S.forecast(0), w = S.warm(p, F.share), m = S.dig(p, F.share), ideal = FACTIONS.republic.ideal.t, d = Math.abs(p.t - ideal), fund = [['both', 'Both'], ['terra', 'Terraform'], ['mine', 'Mine'], ['none', 'Nothing']]
   const say = [w > .05 ? `${Math.min(w, d).toFixed(1)}° better` : '', m > .05 ? `${m.toFixed(1)} metal` : ''].filter(Boolean).join(' and ')
@@ -104,15 +122,16 @@ function world(p) {
     return `<div class="item"><span class="ic s">${pic('icon.' + k)}</span><span class="grow">${B.name} ${pips(p[k], B.max, q)}<br><span class="small">${B.blurb}</span></span><button class="btn" data-act="build" data-arg="${k}" ${why ? 'disabled' : ''}>${full ? 'Full' : cost(c)}</button></div>`
   }).join('') + queue(p)
 }
-const queue = p => p.queue.length ? `<h3>In the yard</h3><div class="queue">${p.queue.map((q, i) => `<button data-act="cancel" data-arg="${i}">${BUILDINGS[q.k]?.name || HULL_NAMES.republic[q.k]}<br><span class="dim">${many(S.eta(p, i), 'turn')}, tap to cancel</span></button>`).join('')}</div>` : ''
+const queue = p => p.queue.length ? `<h3>In the yard</h3><div class="queue">${p.queue.map((q, i) => `<button data-act="cancel" data-arg="${i}">${BUILDINGS[q.k]?.name || HULL_NAMES.republic[q.k] + (S.mark(0, { ...q.ship }) > 1 ? ' Mk ' + S.mark(0, { ...q.ship }) : '')}<br><span class="dim">${many(S.eta(p, i), 'turn')}, tap to cancel</span></button>`).join('')}</div>` : ''
+const mk = k => { const m = S.mark(0, S.blueprint(0, k)); return m > 1 ? ` Mk ${m}` : '' }
 function build(p) {
-  return queue(p) + HULL_IDS.map(k => { const c = S.price(0, k), why = S.canBuild(0, p, k), t = Math.max(1, Math.ceil((p.queue.reduce((n, q) => n + q.left, 0) + S.cost(0, k).cr) / S.yard(p))); return `<div class="item"><span class="ic">${hullPic(k)}</span><span class="grow">${HULL_NAMES.republic[k]}<br><span class="small">${why && !/credits|metal/.test(why) ? why : `${many(t, 'turn')}${c.proto ? ', prototype price' : ''}`}</span></span><button class="btn" data-act="build" data-arg="${k}" ${why ? 'disabled' : ''}>${cost(c)}</button></div>` }).join('')
+  return queue(p) + HULL_IDS.map(k => { const c = S.price(0, k), why = S.canBuild(0, p, k), t = Math.max(1, Math.ceil((p.queue.reduce((n, q) => n + q.left, 0) + S.cost(0, k).cr) / S.yard(p))); return `<div class="item"><span class="ic">${hullPic(k)}</span><span class="grow">${HULL_NAMES.republic[k]}${mk(k)}<br><span class="small">${why && !/credits|metal/.test(why) ? why : `${many(t, 'turn')}${c.proto ? ', prototype price' : ''}`}</span></span><button class="btn" data-act="build" data-arg="${k}" ${why ? 'disabled' : ''}>${cost(c)}</button></div>` }).join('')
 }
 function worlds() {
   const l = S.planets.filter(p => p.owner === 0).sort((a, b) => b.pop - a.pop)
   return `<h2>Worlds</h2>` + l.map(p => `<button class="item" data-act="go" data-arg="${p.id}"><span class="globe" style="width:40px;height:40px"><canvas data-ball="${climate(p)}" width="36" height="36" style="left:2px;top:2px;width:36px;height:36px"></canvas></span><span class="grow">${p.name}${S.blockaded(p) ? ' <span class="bad">blockaded</span>' : ''}<br><span class="small num">${N(p.pop * 1000)} people, ${N(p.t)}°, ${N(p.metal)} metal left</span></span><span class="num ${S.income(p) < 0 ? 'bad' : 'good'}">${sign(S.income(p))}<br><span class="small">${p.queue.length ? `${p.queue.length} queued` : 'yard idle'}</span></span></button>`).join('')
 }
-const tally = ships => HULL_IDS.map(k => [k, ships.filter(s => s.k === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${HULL_NAMES.republic[k].split(' ').pop()}${n > 1 ? 's' : ''}`).join(', ')
+const tally = ships => tallied(S, ships)
 function fleets() {
   const l = S.fleets.filter(f => f.owner === 0)
   return `<h2>Fleets</h2>${l.length ? '' : '<p class="dim" style="margin-top:8px">No ships. Order some from a world with a foundry.</p>'}` + l.map(f => { const p = S.planet(f.at ?? f.to), n = f.at == null ? Math.max(1, Math.ceil(dist(f, p) / f.speed - .001)) : 0; return `<button class="item" data-act="${n ? 'seefleet' : 'go'}" data-arg="${n ? f.id : p.id}"><span class="ic">${hullPic([...f.ships].sort((a, b) => HULLS[b.k].cr - HULLS[a.k].cr)[0].k)}</span><span class="grow">${n ? `To ${p.name}, ${many(n, 'turn')}` : `${p.owner === 0 ? 'At' : 'Above'} ${p.name}`}<br><span class="small">${tally(f.ships)}${f.troops ? `, ${many(f.troops, 'regiment')}` : ''}</span></span></button>` }).join('')
@@ -123,36 +142,45 @@ function fleet() {
   return `<header><div class="ic">${pic(`${P.f}.destroyer`)}</div><div class="grow"><h2>${f.owner ? 'Enemy fleet' : 'Fleet under way'}</h2><p><span style="color:${F.color}">${F.name}</span></p><p>${f.owner ? `${many(f.ships.length, 'ship')}, heading for ${p.name}.` : `${tally(f.ships)}. Reaches ${p.name} in ${many(n, 'turn')}.`}</p></div></header>`
 }
 
+// ---------- the log ----------
+const LOG = 100   // turns kept
+function log() {
+  const l = [...(S.log || [])].reverse(), top = l[0]?.turn === S.turn ? l[0].items[0] : null
+  const line = e => { const act = e.p ? `data-act="go" data-arg="${e.p}"` : e.go ? `data-act="sheet" data-arg="${e.go}"` : '', tag = act ? 'button' : 'div'; return `<${tag} class="entry ${e.tone}" ${act}><b>${e.title}</b>${e.text ? `<br><span class="small">${e.text}</span>` : ''}</${tag}>` }
+  return cast({ face: 'anchor', tone: top?.tone, title: top ? top.title : 'All quiet on every front' }) + `<p class="said">${top ? top.text || 'More on this story as it develops.' : 'Nothing to report this turn. Citizens are advised to enjoy it.'}</p>` + l.map(t => `<h3>Turn ${t.turn}</h3>${t.items.map(line).join('')}`).join('')
+}
+
 // ---------- sending ships ----------
-const chosen = () => { const f = S.fleets.find(f => f.id === order.fleet), out = []; for (const [k, n] of Object.entries(order.n)) out.push(...f.ships.filter(s => s.k === k).sort((a, b) => b.hp - a.hp).slice(0, n)); return out }
+// Orders count ships by design, so old and new ones can go separate ways.
+const chosen = () => { const f = S.fleets.find(f => f.id === order.fleet); return groups(S, f.ships).flatMap(g => [...g.ships].sort((a, b) => b.hp - a.hp).slice(0, order.n[g.key] || 0)) }
 function send() {
   const f = S.fleets.find(f => f.id === order.fleet), from = S.planet(f.at), go = chosen(), to = order.to && S.planet(order.to), cap = S.carry(0, go), here = from.owner === 0 ? from.troops : 0
   order.troops = Math.min(order.troops, cap, f.troops + here)
-  const rows = HULL_IDS.map(k => [k, f.ships.filter(s => s.k === k).length]).filter(x => x[1]).map(([k, n]) => { const hurt = f.ships.filter(s => s.k === k && s.hp < .95).length; return `<div class="item"><span class="ic">${hullPic(k)}</span><span class="grow">${HULL_NAMES.republic[k]}<br><span class="small">${HULLS[k].speed ? `${n} here` : 'stays put'}${hurt ? `, ${hurt} damaged` : ''}</span></span>${HULLS[k].speed ? step('ships', k, order.n[k] || 0, 0, n) : `<span class="dim">${n}</span>`}</div>` }).join('')
+  const rows = groups(S, f.ships).map(g => { const hurt = g.ships.filter(s => s.hp < .95).length, q = S.stats1(0, g.ships[0]), move = HULLS[g.k].speed; return `<div class="item"><span class="ic">${hullPic(g.k)}</span><span class="grow">${upper(g.name(1))}<br><span class="small">${move ? `${g.n} here, range ${ly(q.range)}` : 'stays put'}${hurt ? `, ${hurt} damaged` : ''}</span></span>${move ? step('ships', g.key, order.n[g.key] || 0, 0, g.n) : `<span class="dim">${g.n}</span>`}</div>` }).join('')
   const men = cap ? `<div class="item"><span class="ic">${pic('icon.troops', 1)}</span><span class="grow">Regiments aboard<br><span class="small">${here + f.troops - order.troops} stay behind, room for ${cap}</span></span>${step('men', '', order.troops, 0, Math.min(cap, f.troops + here))}</div>` : ''
-  let say = 'Tap a bright world to choose where they go.', ok = false
+  let say = 'Tap a bright world to choose where they go.', ok = false, instead = ''
   if (!go.length) say = 'Choose some ships.'
   else if (to) {
     const n = S.trip(0, go, from, to), s = S.seen[to.id]; ok = S.inRange(0, go, to)
-    if (!ok) say = `${to.name} is out of range. Improve range, or settle something closer.`
+    if (!ok) { const far = tooFar(S, go, to, f.ships); say = far.say; if (far.able.length) instead = `<button class="btn wide" style="margin-bottom:8px" data-act="reach">Send only ${tally(far.able)}</button>` }
     else {
-      say = `<b class="gold">${to.name}</b>, ${many(n, 'turn')} away.`
+      say = `<b class="gold">${to.name}</b>, ${ly(dist(from, to))}, ${many(n, 'turn')} away.`
       if (s?.owner > 0 || s?.fleets?.length) { const v = S.power({ owner: 0, ships: go }).v, w = s.guard?.v || Math.max(0, ...s.fleets.map(f => f.v)), [a, ta] = w < 1 ? ['Unopposed', 'good'] : odds(v / w); say += ` Orbit: <span class="${ta}">${a}</span>.`; if (order.troops && s.guard) { const [b, tb] = odds(order.troops * S.troopLift(0) / Math.max(.3, s.guard.ground)); say += ` Ground: <span class="${tb}">${b}</span>.` } } else if (go.some(q => q.k === 'colony')) { const [b, tb] = s ? suits({ ...to, t: s.t }) : ['Unmapped', 'gold']; say += s?.owner === 0 ? ' Already ours.' : ` For settlers: <span class="${tb}">${b}</span>.` }
     }
   }
-  return `<div class="row between" style="padding-right:44px"><h2>Fleet at ${from.name}</h2></div><p style="margin:8px 0">${say}</p><div class="row"><button class="btn red grow" data-act="launch" ${ok && go.length ? '' : 'disabled'}>Launch</button>${from.owner === 0 ? `<button class="btn" data-act="scrap" ${go.length ? '' : 'disabled'}>Scrap</button>` : ''}<button class="btn" data-act="allships">${go.length ? 'None' : 'All'}</button></div>${rows}${men}`
+  return `<div class="row between" style="padding-right:44px"><h2>Fleet at ${from.name}</h2></div><p style="margin:8px 0">${say}</p>${instead}<div class="row"><button class="btn red grow" data-act="launch" ${ok && go.length ? '' : 'disabled'}>Launch</button>${from.owner === 0 ? `<button class="btn" data-act="scrap" ${go.length ? '' : 'disabled'}>Scrap</button>` : ''}<button class="btn" data-act="allships">${go.length ? 'None' : 'All'}</button></div>${rows}${men}`
 }
 function aim() {
   if (!order) { view.aim = null; return }
   const f = S.fleets.find(f => f.id === order.fleet), go = chosen(), to = order.to && S.planet(order.to)
-  view.aim = { from: S.planet(f.at), to, ok: to && go.length && S.inRange(0, go, to), range: go.length ? S.fleetRange(0, go) : 0, can: p => p.id === f.at || go.length && S.inRange(0, go, p) }
+  view.aim = { from: S.planet(f.at), to, near: to && S.nearest(0, to), ok: to && go.length && S.inRange(0, go, to), range: go.length ? S.fleetRange(0, go) : 0, can: p => p.id === f.at || go.length && S.inRange(0, go, p) }
 }
 function startSend(id) {
   const f = S.fleets.find(f => f.id === id), n = {}
   // An ark or a scout usually travels alone; everything else travels together.
-  const lone = f.ships.some(s => s.k === 'colony') ? 'colony' : f.ships.every(s => ['scout', 'fort'].includes(s.k)) ? 'scout' : null
-  if (lone) n[lone] = 1; else for (const k of HULL_IDS) if (HULLS[k].speed && k !== 'scout' && k !== 'colony') { const c = f.ships.filter(s => s.k === k).length; if (c) n[k] = c }
-  const p = S.planet(f.at), go = Object.entries(n).flatMap(([k, c]) => f.ships.filter(s => s.k === k).slice(0, c))
+  const G = groups(S, f.ships), lone = f.ships.some(s => s.k === 'colony') ? 'colony' : f.ships.every(s => ['scout', 'fort'].includes(s.k)) ? 'scout' : null
+  if (lone) n[G.find(g => g.k === lone)?.key] = 1; else for (const g of G) if (HULLS[g.k].speed && g.k !== 'scout' && g.k !== 'colony') n[g.key] = g.n
+  const p = S.planet(f.at), go = G.flatMap(g => g.ships.slice(0, n[g.key] || 0))
   order = { fleet: id, n, to: null, troops: Math.min(S.carry(0, go), f.troops + (p.owner === 0 ? p.troops : 0)) }; sheet = 'send'; aim(); draw(); lookAt(p)
 }
 
@@ -170,12 +198,13 @@ function treasury() {
 }
 function designs() {
   const P = plan()
-  return `<h2>Shipyard</h2><p class="dim" style="margin:4px 0">Ships are built to these designs until you redraw them. The first of a new design costs double.</p>` + HULL_IDS.map(k => {
-    const b = S.blueprint(0, k), q = S.stats1(0, { ...b }), c = S.cost(0, k), st = S.stale(0, k), H = HULLS[k], open = openHull === k
-    const facts = [H.gun ? `gun ${N(q.gun)}` : '', `hull ${N(q.hp)}`, H.range ? `range ${q.range.toFixed(1)}` : '', H.speed ? `speed ${q.speed.toFixed(1)}` : ''].filter(Boolean).join(', ')
+  return `<h2>Shipyard</h2><p class="dim" style="margin:4px 0">Ships are built to these designs until you redraw them. The first of a new design costs double. Ships already built keep the design they were built to.</p>` + HULL_IDS.map(k => {
+    const b = S.blueprint(0, k), c = S.cost(0, k), st = S.stale(0, k), H = HULLS[k], open = openHull === k, q = S.stats1(0, open ? draft : b)
+    const m = S.mark(0, b), m2 = open ? S.mark(0, { ...draft, k }) : m, old = groups(S, S.afloat(0).filter(s => s.k === k)).filter(g => g.mark !== m)
+    const facts = [H.gun ? `gun ${N(q.gun)}` : '', `hull ${N(q.hp)}`, H.range ? `range ${ly(q.range)}` : '', H.speed ? `speed ${ly(q.speed)} a turn` : ''].filter(Boolean).join(', ')
     const dial = (t, n, lo, hi) => `<div class="row between" style="margin-top:4px"><span>${n}</span>${step('dial', t, openHull && draft[t], lo, hi)}</div>`
     const dc = open ? S.cost(0, k, { ...draft }) : c
-    return `<div class="item"><span class="ic">${hullPic(k)}</span><span class="grow">${HULL_NAMES.republic[k]}${S.isNew(0, k) ? ' <span class="gold">new</span>' : ''}<br><span class="small num">${facts}</span></span><button class="btn ${st > 0 && !open ? 'on' : ''}" data-act="hull" data-arg="${k}">${open ? 'Close' : 'Redraw'}</button></div>` + (open ? `<div style="padding:0 0 12px"><p class="small">${HULL_BLURB[k]}</p>${H.gun ? dial('guns', 'Weapons', 1, P.tech.guns) : ''}${dial('shields', 'Shields', 1, P.tech.shields)}${H.range ? dial('range', 'Range', 1, P.tech.range) + dial('speed', 'Speed', 1, P.tech.speed) : ''}${dial('mini', 'Miniaturisation', 0, P.tech.mini - 1)}<div class="row" style="margin-top:8px"><button class="btn" data-act="newest">Best of everything</button><button class="btn red grow" data-act="adopt">Adopt ${cost(dc)}</button></div></div>` : '')
+    return `<div class="item"><span class="ic">${hullPic(k)}</span><span class="grow">${HULL_NAMES.republic[k]}${open ? ` <span class="gold">Mk ${m2}</span>` : mk(k)}${S.isNew(0, k) && !open ? ' <span class="gold">new</span>' : ''}<br><span class="small num">${facts}${old.length ? `<br>In service: ${old.map(g => `${g.n} older Mk ${g.mark}`).join(', ')}` : ''}</span></span><button class="btn ${st > 0 && !open ? 'on' : ''}" data-act="hull" data-arg="${k}">${open ? 'Close' : 'Redraw'}</button></div>` + (open ? `<div style="padding:0 0 12px"><p class="small">${HULL_BLURB[k]}</p>${H.gun ? dial('guns', 'Weapons', 1, P.tech.guns) : ''}${dial('shields', 'Shields', 1, P.tech.shields)}${H.range ? dial('range', 'Range', 1, P.tech.range) + dial('speed', 'Speed', 1, P.tech.speed) : ''}${dial('mini', 'Miniaturisation', 0, P.tech.mini - 1)}<div class="row" style="margin-top:8px"><button class="btn" data-act="newest">Best of everything</button><button class="btn red grow" data-act="adopt" ${m2 === m ? 'disabled' : ''}>${m2 === m ? 'Nothing changed' : `Adopt Mk ${m2} ${cost(dc)}`}</button></div></div>` : '')
   }).join('')
 }
 let draft = {}
@@ -190,14 +219,9 @@ const modal = html => { $('#modal').innerHTML = `<div class="plate">${html}</div
 const shut = () => { $('#modal').hidden = true; $('#modal').innerHTML = '' }
 const ask = html => new Promise(ok => { answer = v => { answer = null; shut(); ok(v) }; modal(html) })
 const cast = (e, live = 'Newsnet') => `<div class="cast ${e.tone === 'bad' ? 'bad' : ''}" data-face="${e.face}">${pic('face.' + e.face, 2.5)}<span class="live">${live}</span><h2 class="bug">${e.title}</h2></div>`
-function bulletin(i = 0) {
-  const e = wire[i]; if (!e) return shut()
-  const rest = wire.map((w, j) => j === i ? '' : `<button data-act="read" data-arg="${j}" class="${w.tone}">${w.title}</button>`).join('')
-  modal(`${cast(e)}<div class="body"><p>${e.text}</p><div class="row"><button class="btn red grow" data-act="shut">${wire.length > 1 ? 'Dismiss all' : 'Carry on'}</button>${e.p ? `<button class="btn" data-act="see" data-arg="${e.p}">Show me</button>` : e.go ? `<button class="btn" data-act="open" data-arg="${e.go}">${e.go === 'designs' ? 'Shipyard' : 'Treasury'}</button>` : ''}</div>${rest ? `<div class="lines">${rest}</div>` : ''}</div>`)
-}
 async function vote() {
   while (S.votes() > 0) { const k = await ask(`${cast({ face: 'marshal', title: 'The veterans vote' }, 'Senate')}<div class="body"><p>Service guarantees citizenship. Choose the doctrine that wins the ballot. It lasts for the rest of the war.</p>${S.ballot().map(k => `<button class="pickd" data-act="answer" data-arg="${k}"><b>${DOCTRINES[k].name}</b>${DOCTRINES[k].text}</button>`).join('')}</div>`); S.adopt(k); sfx('medal') }
-  wire = wire.filter(e => !e.vote); save(); draw()
+  save(); draw()
 }
 function manual() { modal(`${cast({ face: 'sergeant', title: 'Would you like to know more?' }, 'Field manual')}<div class="body">${MANUAL.map(([t, i, x]) => `<div class="row" style="align-items:flex-start"><span style="width:${i.startsWith('face') ? 64 : 34}px;flex:none;overflow:hidden;max-height:64px">${pic(i, i.startsWith('face') ? 1 : 1.2)}</span><p class="grow"><span class="gold">${t}</span><br>${x}</p></div>`).join('')}<button class="btn red" data-act="shut">Close</button></div>`) }
 
@@ -240,16 +264,18 @@ const askDrop = v => { const [t, c] = odds(v.odds), p = v.p; return ask(`${cast(
 // ---------- turns and games ----------
 async function endTurn() {
   if (busy || S.over) return
-  busy = true; sheet = null; order = null; selFleet = null; aim(); wire = []; sfx('turn'); draw(); view.remember(); await new Promise(r => setTimeout(r, 30))
+  busy = true; sheet = null; order = null; selFleet = null; aim(); $('#wire').innerHTML = ''; sfx('turn'); draw(); view.remember(); await new Promise(r => setTimeout(r, 30))
   const known = new Set(S.players.filter(P => P.alive).map(P => P.id)), g = S.playTurn(); let r = g.next()
   while (!r.done) { const v = r.value; if (v.battle) { await fight(v); r = g.next() } else r = g.next(!!await askDrop(v)) }
-  wire = S.news.filter(e => e.k !== 'built').map(e => ({ ...story(S, e), raw: e })).filter(e => e.title); const w = works(S, S.news.filter(e => e.k === 'built')); if (w) wire.push(w)
-  wire.sort((a, b) => (b.big || 0) - (a.big || 0)); if (wire.some(e => e.raw?.k === 'built') || w) sfx('built', .6)
-  busy = false; save(); draw()
+  const wire = S.news.filter(e => e.k !== 'built').map(e => ({ ...story(S, e), raw: e })).filter(e => e.title); const w = works(S, S.news.filter(e => e.k === 'built')); wire.push(...w)
+  const weight = e => e.big ? 2 : e.raw && e.raw.k !== 'arrive' ? 1 : 0; wire.sort((a, b) => weight(b) - weight(a)); if (w.length) sfx('built', .6)
+  // Written down as told: the names and flags may have changed by the time anyone looks it up.
+  if (wire.length) S.log = [...(S.log || []), { turn: S.turn, items: wire.map(({ raw, ...e }) => e) }].slice(-LOG)
+  unread = wire.length; busy = false; save(); draw()
   if (S.over) return finish()
   if (wire.some(e => e.sting)) sting('news')
   if (S.votes() > 0) await vote()
-  if (wire.some(e => e.big)) { bulletin(0) } else ticker()
+  notify(wire.filter(e => !e.vote)); ticker()
 }
 const save = () => { if (S && !S.over) store.set('save', { sim: S.save(), name: S.name }) }
 async function finish() {
@@ -260,7 +286,7 @@ async function finish() {
   const again = k === 'again' && S.opts; S = null; if (again) return begin(again); toTitle(m ? 'campaign' : 'main')
 }
 function begin(o) { S = new Sim(o); S.opts = o; enter(); if (o.brief) modal(`${cast({ face: o.boss || 'marshal', title: o.name }, 'Orders')}<div class="body"><p>${o.brief}</p><p class="gold">${S.goal().text}${S.mission?.limit ? `, before turn ${S.mission.limit}` : ''}.</p><button class="btn red" data-act="shut">Everybody drops</button></div>`) }
-function enter() { document.body.className = ''; for (const i of ['#hud', '#dock', '#wire']) $(i).hidden = false; sheet = null; sel = null; order = null; selFleet = null; wire = []; busy = false; view.aim = null; view.pad = { t: 70, b: 66 }; view.resize(); view.open(S); music('watch'); save(); draw() }
+function enter() { document.body.className = ''; for (const i of ['#hud', '#dock', '#wire']) $(i).hidden = false; sheet = null; sel = null; order = null; selFleet = null; fact = null; unread = 0; said = {}; busy = false; view.aim = null; $('#wire').innerHTML = ''; view.pad = { t: 70, b: 66 }; view.resize(); view.open(S); music('watch'); save(); draw() }
 function mission(i) { const m = MISSIONS[i]; begin({ ...missionOptions(m), name: `${m.id}. ${m.name}`, brief: m.brief, boss: ['marshal', 'sergeant'][i % 2] }) }
 
 // ---------- title ----------
@@ -278,16 +304,17 @@ function titlePage() {
 // ---------- what buttons do ----------
 const P0 = () => S.planet(sel)
 const ACT = {
-  sheet(k) { order = null; aim(); selFleet = null; sheet = sheet === k ? null : k; sfx(sheet ? 'open' : 'tap', .6); draw() },
+  sheet(k) { if (k === 'log') $('#wire').innerHTML = ''; order = null; aim(); selFleet = null; sheet = sheet === k ? null : k; sfx(sheet ? 'open' : 'tap', .6); draw() },
   close() { order = null; aim(); sheet = null; sel = null; selFleet = null; sfx('tap'); draw() },
-  tab(k) { tab = k; sfx('tap'); draw() }, end: endTurn, vote, bulletin() { sfx('open', .6); bulletin(0) }, read(i) { sfx('tap'); bulletin(+i) },
+  tab(k) { tab = k; sfx('tap'); draw() }, end: endTurn, vote, log() { order = null; aim(); selFleet = null; sheet = 'log'; $('#wire').innerHTML = ''; sfx('open', .6); draw() }, fact(k) { fact = fact === k ? null : k; sfx('tap'); draw(); $('.why')?.scrollIntoView({ block: 'nearest' }) },
   tip() { tipOff = advice(); draw() },
-  shut() { shut(); wire = []; sfx('tap'); if (S) draw() }, see(id) { shut(); wire = []; select(S.planet(+id), true) }, open(k) { shut(); wire = []; sheet = k; draw() },
-  go(id) { select(S.planet(+id), true) }, seefleet(id) { const f = S.fleets.find(f => f.id === +id); selFleet = f.id; sheet = 'fleet'; sel = null; draw(); view.look(f, 160) },
+  shut() { shut(); sfx('tap'); if (S) draw() },
+  go(id) { select(S.planet(+id)) }, seefleet(id) { const f = S.fleets.find(f => f.id === +id); selFleet = f.id; sheet = 'fleet'; sel = null; draw(); view.look(f, 160) },
   build(k) { if (S.build(0, P0(), k)) { sfx('cash', .7); save() } else sfx('no'); draw() }, cancel(i) { S.cancel(0, P0(), +i); sfx('no', .6); save(); draw() }, fund(k) { P0().fund = k; sfx('tap'); save(); draw() },
   sendfrom(id) { sfx('open', .6); startSend(+id) }, hold(id) { const f = S.fleets.find(f => f.id === +id); f.hold = !f.hold; sfx('tap'); save(); draw() },
-  ships(k, d) { order.n[k] = clamp((order.n[k] || 0) + d, 0, 999); const was = order.troops; if (k === 'transport') order.troops = 99; sfx('tap'); aim(); draw() }, men(_, d) { order.troops = Math.max(0, order.troops + d); sfx('tap'); draw() },
-  allships() { const f = S.fleets.find(f => f.id === order.fleet), any = chosen().length; order.n = {}; if (!any) for (const s of f.ships) if (HULLS[s.k].speed) order.n[s.k] = (order.n[s.k] || 0) + 1; if (!any) order.troops = 99; sfx('tap'); aim(); draw() },
+  ships(k, d) { order.n[k] = clamp((order.n[k] || 0) + d, 0, 999); if (k.startsWith('transport')) order.troops = 99; sfx('tap'); aim(); draw() }, men(_, d) { order.troops = Math.max(0, order.troops + d); sfx('tap'); draw() },
+  allships() { const f = S.fleets.find(f => f.id === order.fleet), any = chosen().length; order.n = {}; if (!any) for (const g of groups(S, f.ships)) if (HULLS[g.k].speed) order.n[g.key] = g.n; if (!any) order.troops = 99; sfx('tap'); aim(); draw() },
+  reach() { const f = S.fleets.find(f => f.id === order.fleet), { able } = tooFar(S, chosen(), S.planet(order.to), f.ships); order.n = Object.fromEntries(groups(S, able).map(g => [g.key, g.n])); sfx('ok', .6); aim(); draw() },
   launch() { const f = S.fleets.find(f => f.id === order.fleet), from = S.planet(f.at), to = S.planet(order.to), ids = chosen().map(s => s.id); if (from.owner === 0) S.embark(f, order.troops - f.troops); const e = S.send(f, ids, to, order.troops); if (e) { sfx('no'); return } sfx('launch', .8); order = null; aim(); sheet = null; sel = null; save(); draw() },
   async scrap() { const f = S.fleets.find(f => f.id === order.fleet), go = chosen(); if (await ask(`<div class="body"><h2>Scrap ${many(go.length, 'ship')}?</h2><p>${tally(go)}. The yard keeps the metal; the crews get a certificate.</p><div class="row"><button class="btn red grow" data-act="answer" data-arg="1">Scrap</button><button class="btn grow" data-act="answer" data-arg="">Keep</button></div></div>`)) { S.scrap(0, f, go.map(s => s.id)); sfx('boom', .5); order = null; aim(); sheet = null; save(); draw() } },
   focus(t, d) { const F = plan().focus; F[t] = clamp(F[t] + d, 0, 5); sfx('tap'); save(); draw() }, drive() { S.saucepans(0) ? sfx('built', .8) : sfx('no'); save(); draw() },
@@ -312,7 +339,7 @@ addEventListener('keydown', e => { if (!S || busy || stage || !$('#modal').hidde
 document.addEventListener('gesturestart', e => e.preventDefault())
 let lastTouch = 0; document.addEventListener('touchend', e => { const t = Date.now(); if (t - lastTouch < 320 && !e.target.closest('button,input')) e.preventDefault(); lastTouch = t }, { passive: false })
 
-function select(p, far) { sel = p.id; selFleet = null; order = null; aim(); sheet = 'planet'; draw(); lookAt(p) }
+function select(p) { if (sel !== p.id) fact = null; sel = p.id; selFleet = null; order = null; aim(); sheet = 'planet'; draw(); lookAt(p) }
 // Centres the map on a world in whatever room the sheet leaves.
 function lookAt(p) { const side = innerWidth > innerHeight && innerHeight < 560; view.look(p, side ? 0 : Math.min($('#sheet').offsetHeight, innerHeight * .56), side ? Math.min(innerWidth * .46, 420) : 0) }
 function tapped(p) {

@@ -6,7 +6,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 export class MapView {
   constructor(low, high, onTap) {
     this.low = low; this.high = high; this.c = low.getContext('2d'); this.h = high.getContext('2d'); this.onTap = onTap
-    this.cam = { x: 0, y: 0, z: 16 }; this.pts = new Map(); this.pad = { t: 90, b: 70, l: 0, r: 0 }; this.sel = null; this.aim = null; this.t = 0; this.slide = 1; this.from = new Map()
+    this.cam = { x: 0, y: 0, z: 16 }; this.pts = new Map(); this.pad = { t: 90, b: 70, l: 0, r: 0 }; this.sel = null; this.aim = null; this.leash = null; this.t = 0; this.slide = 1; this.from = new Map()
     high.addEventListener('pointerdown', e => { high.setPointerCapture?.(e.pointerId); this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); this.glide = null })
     high.addEventListener('pointermove', e => {
       const p = this.pts.get(e.pointerId); if (!p) return
@@ -54,7 +54,9 @@ export class MapView {
     const flying = S.fleets.filter(f => f.at == null && (f.owner === 0 || S.visible(f)))
     const pos = f => { const o = this.from.get(f.id); if (!o || this.slide >= 1) return this.at(f); const k = 1 - (1 - this.slide) ** 2; return this.at({ x: o.x + (f.x - o.x) * k, y: o.y + (f.y - o.y) * k }) }
     for (const f of flying) if (f.owner === 0) dash(pos(f), this.at(S.planet(f.to)), '#5b9bd6aa', this.t * 14)
-    if (A?.from && A.to) dash(this.at(A.from), this.at(A.to), A.ok ? '#8fd06a' : '#ff7a63', this.t * 22)
+    // A trip in range is drawn from the fleet; one that is not, from the colony it falls short of.
+    const tape = (a, b, d, col, off) => { const u = this.at(a), v = this.at(b); dash(u, v, col, off); return () => text(d.toFixed(1) + ' ly', (u.x + v.x) / 2, (u.y + v.y) / 2 + 5, col, 16) }
+    const label = A?.from && A.to ? A.ok || !A.near ? tape(A.from, A.to, Math.hypot(A.from.x - A.to.x, A.from.y - A.to.y), A.ok ? '#8fd06a' : '#ff7a63', this.t * 22) : tape(A.near.p, A.to, A.near.d, '#ff7a63', 0) : !A && this.leash ? tape(this.leash.from, this.leash.to, this.leash.d, '#c3ccd8', 0) : null
     const spin = this.t / 26
     const names = []
     for (const p of [...S.planets].sort((a, b) => a.y - b.y)) {
@@ -80,6 +82,7 @@ export class MapView {
       const y = [low, n.y - n.r - 9, low + 13].find(y => !hit(y)) ?? low
       put.push({ x: n.x, y, w: w2 }); text(n.p.name, n.x, y, n.col, size)
     }
+    label?.()
     for (const f of flying) { const q = pos(f), d = S.planet(f.to), a = Math.atan2(-(d.y - f.y), d.x - f.x), k = ((Math.round(a / Math.PI * 8) % 16) + 16) % 16; draw(c, `${S.players[f.owner].f}.d${k}`, q.x, q.y); if (f.ships.length > 1) text(f.ships.length, q.x + 14, q.y + 5, FACTIONS[S.players[f.owner].f].color, 14); if (this.selFleet === f.id) { h.strokeStyle = '#f0bf4a'; h.lineWidth = 2; h.beginPath(); h.arc(q.x, q.y, 16, 0, 7); h.stroke() } }
   }
 }

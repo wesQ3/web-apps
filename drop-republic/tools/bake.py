@@ -47,6 +47,7 @@ def icon(k):
         if k == 'troops': s.add(ellipsoid(p, (0, .12, 0), (.46, .42, .5)), 8); s.add(np.maximum(ellipsoid(p, (.06, -.02, 0), (.62, .12, .58)), -(p[:, 1] + .1)), 8); s.add(cyl(p, (0, .06, 0), .49, .035, 1), 5)
         if k == 'temp': s.add(capsule(p, (0, -.35, 0), (0, .5, 0), .12), 7); s.add(sphere(p, (0, -.38, 0), .24), 3); s.add(capsule(p, (.08, -.35, .1), (.08, .2, .1), .05), 3)
         if k == 'gravity': s.add(sphere(p, (0, 0, 0), .28), 5); s.add(torus(rot(p, 2, 24), (0, 0, 0), .56, .05, 1), 1); s.add(torus(rot(p, 2, -50), (0, 0, 0), .5, .03, 1), 4)
+        if k == 'news': s.add(box(p, (0, -.08, 0), (.52, .4, .26), .06), 2); s.add(box(p, (-.1, -.08, .24), (.34, .28, .06), .05), 5); s.add(box(p, (-.1, -.08, .31), (.22, .05, .02)), 7); s.add(cyl(p, (.38, .08, .28), .07, .04, 2), 4); s.add(cyl(p, (.38, -.14, .28), .07, .04, 2), 3); [s.add(capsule(p, (0, .3, 0), (x, .7, 0), .035), 1) for x in (-.3, .3)]
         if k == 'pop': [(s.add(sphere(p, (x, .2 + y, z), .15), 7), s.add(ellipsoid(p, (x, -.22 + y, z), (.21, .3, .18)), 5 if x else 3)) for x, y, z in ((-.32, 0, -.1), (.32, 0, -.1), (0, -.06, .16))]
         return s
     return f, M
@@ -166,7 +167,7 @@ def main(parts):
         J['ui'] += [('hat', f'hat.{f}.{i}', (f, w)) for i, w in enumerate((26, 34, 44))]
     J['troops'] += [('man', 'republic.trooper.drop0', ('trooper', 'drop', 0, '#2f74d0')), ('man', 'republic.marauder.drop0', ('marauder', 'drop', 0, '#2f74d0')), ('man', 'capsule', ('capsule', '', 0, ''))]
     for k, n, size in (('boom', 9, 36), ('nuke', 14, 92), ('plasma', 8, 40)): J['troops'] += [('fx', f'{k}{i}', (k, i / (n - 1), size)) for i in range(n)]
-    J['ui'] += [('icon', f'icon.{k}', k) for k in 'range speed guns shields mini suits radical credits metal honour foundry battery barracks nuke troops temp gravity pop'.split()]
+    J['ui'] += [('icon', f'icon.{k}', k) for k in 'range speed guns shields mini suits radical credits metal honour foundry battery barracks nuke troops temp gravity pop news'.split()]
     J['title'] = [('hero', f'hero.{k}', k) for k in ('port', 'salute', 'flag')]
     save = lambda n, a, q=96: Image.fromarray(a).quantize(q, dither=0).save(os.path.join(OUT, n + '.png'), optimize=True)
     with Pool(4) as P:
