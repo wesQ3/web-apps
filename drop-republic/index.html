@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0b1220">
+<meta name="description" content="A turn-based space conquest for phones. Settle worlds, build fleets, drop troopers on bugs. Service guarantees citizenship.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Drop Republic">
+<title>Drop Republic</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="small.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/jersey-20.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="booting">
+<canvas id="low" aria-hidden="true"></canvas>
+<canvas id="high" aria-label="Star map"></canvas>
+<div id="hud" hidden></div>
+<div id="wire" hidden aria-live="polite"></div>
+<section id="sheet" hidden></section>
+<nav id="dock" hidden></nav>
+<div id="title"></div>
+<div id="battle" hidden><canvas id="arena"></canvas><div id="btop"></div><div id="bbot"></div></div>
+<div id="modal" hidden role="dialog" aria-modal="true"></div>
+<noscript>Drop Republic needs JavaScript.</noscript>
+<script type="module" src="main.js"></script>
+</body>
+</html>

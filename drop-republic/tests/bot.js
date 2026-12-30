@@ -9,7 +9,7 @@ export function botTurn(S) {
   P.focus = { range: 1, speed: 1, guns: 3, shields: 2, mini: 1, suits: 2, radical: 1 }
   while (S.votes() > 0) S.adopt(S.ballot()[0])
 }
-if (process.argv[1]?.endsWith('bot.js')) {
+if (globalThis.process?.argv[1]?.endsWith('bot.js')) {
   const [, , games = 12, size = 'medium', level = 'trooper', nf = 2] = process.argv
   let won = 0; const t0 = Date.now(); let slow = 0, turns = 0
   for (let i = 0; i < +games; i++) {

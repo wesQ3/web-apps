@@ -145,7 +145,7 @@ export class GroundBattle extends Battle {
     while (room-- > 0 && this.pool[side].length) {
       const { k, q, slots } = this.pool[side].shift(), T = TROOPS[k], f = s.lift * q * (side ? 1.08 : 1)
       const x = side ? k === 'caster' ? this.r(270, 312) : this.r(190, 300) : this.r(14, 100)
-      this.units.push({ id: this.nextId++, side, k, q, slots, hp: T.hp * f, max: T.hp * f, dps: T.dps * f, range: T.range * this.r(.9, 1.1), speed: T.speed * this.r(.9, 1.1), x: side && this.t > 1 ? 316 : x, y: this.r(6, this.H - 6), cd: this.r(.2, 1), falling: side ? 0 : this.r(.9, 2.6), face: side ? -1 : 1 })
+      this.units.push({ id: this.nextId++, side, k, q, slots, hp: T.hp * f, max: T.hp * f, dps: T.dps * f, range: T.range * this.r(.72, 1.15), speed: T.speed * this.r(.9, 1.1), x: side && this.t > 1 ? 316 : x, y: this.r(6, this.H - 6), cd: this.r(.2, 1), falling: side ? 0 : this.r(.9, 2.6), face: side ? -1 : 1 })
     }
   }
   order(side, what, arg) {
@@ -182,8 +182,9 @@ export class GroundBattle extends Battle {
         this.shots.push({ k: { trooper: 'tracer', militia: 'tracer', marauder: 'rocket', tank: 'rocket', spitter: 'flame', caster: 'plasma' }[u.k], side: u.side, sx: u.x + u.face * 6, sy: u.y, x: u.x, y: u.y, tx: v.x, ty: v.y, t: this.t, life: u.k === 'caster' ? 1.3 : splash ? .5 : u.k === 'spitter' ? .3 : .12, dmg: splash ? dmg * .62 : dmg, at: splash ? null : v })
       }
     }
-    // Keep figures from standing inside each other.
-    for (let i = 0; i < this.units.length; i++) { const p = this.units[i]; if (p.hp <= 0 || p.gone || p.falling > 0 || !p.speed) continue; const q = this.units[(i * 7 + (this.t * 15 | 0)) % this.units.length]; if (p !== q && q.hp > 0 && Math.abs(p.x - q.x) < 7 && Math.abs(p.y - q.y) < 5) { p.y = clamp(p.y + (p.y >= q.y ? 1 : -1) * 1.2, 4, this.H - 4); p.x = clamp(p.x + (p.x >= q.x ? .6 : -.6), 4, 316) } }
+    // Keep figures from standing inside each other. Depth is stretched on screen, so a small step there reads as a big one.
+    const up = this.units.filter(u => u.hp > 0 && !u.gone && !(u.falling > 0) && u.speed)
+    for (let i = 0; i < up.length; i++) for (let j = i + 1; j < up.length; j++) { const p = up[i], q = up[j], dx = p.x - q.x, dy = p.y - q.y, big = p.slots + q.slots > 2 ? 1.5 : 1; if (Math.abs(dx) < 12 * big && Math.abs(dy) < 4 * big) { const k = .5 * (p.side === q.side ? 1 : .3), sx = dx || (p.id - q.id) * .1, sy = dy || (p.id % 2 ? 1 : -1) * .1; p.x = clamp(p.x + Math.sign(sx) * k * 1.3, 4, 316); q.x = clamp(q.x - Math.sign(sx) * k * 1.3, 4, 316); p.y = clamp(p.y + Math.sign(sy) * k, 4, this.H - 4); q.y = clamp(q.y - Math.sign(sy) * k, 4, this.H - 4) } }
     for (const s of this.shots) {
       const f = (this.t - s.t) / s.life
       if (s.k !== 'strike') { s.x = s.sx + (s.tx - s.sx) * f; s.y = s.sy + (s.ty - s.sy) * f }

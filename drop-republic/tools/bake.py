@@ -83,7 +83,7 @@ def world(k):
     rgb = ramp(v, WORLD[k]); g = v.reshape(h, w); sh = 1 + 2.2 * (g - np.roll(g, 2, 1))
     if k in ('terran', 'ocean'): sh = np.where(g < .5 if k == 'terran' else g < .63, 1, sh)
     rgb = rgb.reshape(h, w, 3) * sh[..., None]
-    if k in ('terran', 'tundra', 'desert', 'barren'): cap = np.abs(P[:, 1]).reshape(h, w) + .12 * (g - .5); lim = {'terran': .87, 'tundra': .74, 'desert': .95, 'barren': .97}[k]; rgb[cap > lim] = (238, 243, 246)
+    if k in ('terran', 'tundra', 'desert', 'barren'): cap = np.abs(P[:, 1]).reshape(h, w) + .12 * (g - .5); lim = {'terran': .945, 'tundra': .8, 'desert': .95, 'barren': .97}[k]; rgb[cap > lim] = (238, 243, 246)
     if k in CLOUD: c = fbm(P * np.array([2.6, 5, 2.6], F) + sd + 31 + warp * 1.6, 4).reshape(h, w); a = np.clip((c - CLOUD[k]) * 7, 0, .85)[..., None]; rgb = rgb * (1 - a) + np.array({'toxic': (232, 226, 150)}.get(k, (246, 248, 250))) * a
     return k, np.clip(rgb, 0, 255).astype(np.uint8)
 
@@ -108,19 +108,19 @@ LAND = {  # sky top, sky low, far hills, near hills, ground dark, ground light
     'ice': '#24406c #b8d4e8 #7c9cbc #a8c4d8 #8cacc4 #ecf6fc', 'tundra': '#3c4c60 #c0c4bc #6c7478 #8a8c80 #6a6c60 #c4c4b4', 'terran': '#2c5c9c #c4dce4 #54788c #3c6440 #38582c #84a050', 'ocean': '#2870ac #d4ecf0 #5890a8 #4c7c5c #a08c5c #e8d8a0', 'jungle': '#284838 #a8bc7c #3c5c44 #244428 #243c1c #587434',
     'desert': '#a85c34 #f4cc84 #a46844 #844c30 #945c34 #e4b06c', 'toxic': '#4c5018 #d8d070 #7c7428 #58501c #60581c #b0a444', 'lava': '#1c0c10 #b83c1c #44201c #2c1414 #241414 #6c3c30', 'barren': '#0c0c14 #44403c #54504c #3c3834 #48443c #9c9080'}
 def ground(k):
-    """A battlefield 320 by 420 with the horizon at row 170."""
-    w, h, hz = 320, 420, 170; top, low, far, nearc, dk, lt = [np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)], F) for c in LAND[k].split()]; sd = list(LAND).index(k) * 13 + 5; im = np.zeros((h, w, 3), F)
+    """A battlefield 320 by 760 with the horizon at row 290: enough for the tallest phone."""
+    w, h, hz = 320, 760, 290; top, low, far, nearc, dk, lt = [np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)], F) for c in LAND[k].split()]; sd = list(LAND).index(k) * 13 + 5; im = np.zeros((h, w, 3), F)
     y = np.arange(hz)[:, None, None] / hz; im[:hz] = top + (low - top) * y ** 1.7
     X = np.arange(w).astype(F); line = lambda f, s, o=5: fbm(np.stack([X * f + s, X * 0 + s * 3, X * 0], -1), o)
     cl = np.stack([np.tile(X, hz) * .012 + sd, np.repeat(np.arange(hz), w).astype(F) * .045, np.full(w * hz, 2.)], -1).astype(F); c = np.clip((fbm(cl, 5).reshape(hz, w, 1) - .5) * 3.4, 0, .6) * (y ** .5); im[:hz] = im[:hz] * (1 - c) + (low * .55 + 255 * .45 * (k not in ('lava', 'barren'))) * c
     if k == 'barren' or k == 'lava':
         rng = np.random.default_rng(sd)
-        for _ in range(150 if k == 'barren' else 40): im[rng.integers(130), rng.integers(w)] = 235 * rng.random()
-    for col, base, amp, f, s in ((far, 26, 74, .017, sd), (nearc, 8, 46, .03, sd + 40)):
+        for _ in range(150 if k == 'barren' else 40): im[rng.integers(240), rng.integers(w)] = 235 * rng.random()
+    for col, base, amp, f, s in ((far, 34, 104, .017, sd), (nearc, 8, 58, .03, sd + 40)):
         r = line(f, s); r = (r - r.min()) / np.ptp(r); H = base + amp * r ** 1.3; tex = fbm(np.stack([np.tile(X, hz) * .09 + s, np.repeat(np.arange(hz), w).astype(F) * .13, np.zeros(w * hz)], -1).astype(F), 4).reshape(hz, w); sl = np.gradient(r) * 22; rows = np.arange(hz)[:, None]; m = rows > hz - H; shade = .72 + .5 * tex + np.clip(sl, -.3, .3)[None]; fog = np.clip((rows - (hz - H)) / 90, 0, 1)[..., None] * .25; im[:hz] = np.where(m[..., None], (col * shade[..., None]) * (1 - fog) + low * fog, im[:hz])
-    rows = np.arange(h - hz).astype(F) + 1; z = 2600 / (rows + 22); xx = (X[None] - w / 2) * z[:, None] / 100; zz = np.repeat(z[:, None], w, 1); P = np.stack([xx.ravel() * .16 + sd, zz.ravel() * .16, np.full(xx.size, sd * 1.)], -1).astype(F); v = fbm(P, 5).reshape(xx.shape); d = fbm(P * 7, 2).reshape(xx.shape); g = np.clip((v - .3) * 2.1, 0, 1) * .75 + d * .38
+    rows = np.arange(h - hz).astype(F) + 1; z = 3000 / (rows + 24); xx = (X[None] - w / 2) * z[:, None] / 100; zz = np.repeat(z[:, None], w, 1); P = np.stack([xx.ravel() * .16 + sd, zz.ravel() * .16, np.full(xx.size, sd * 1.)], -1).astype(F); v = fbm(P, 5).reshape(xx.shape); d = fbm(P * 7, 2).reshape(xx.shape); g = np.clip((v - .3) * 2.1, 0, 1) * .75 + d * .38
     rng = np.random.default_rng(sd + 2)
-    for _ in range(46): cx, cz, r = rng.uniform(-26, 26), rng.uniform(7, 80), rng.uniform(.5, 3.4); q = np.sqrt((xx - cx) ** 2 + (zz - cz) ** 2) / r; g += np.where(q < 1, -.32 * (1 - q ** 3), 0) + .2 * np.exp(-((q - 1.08) / .13) ** 2) * (zz < cz + r) + .1 * np.exp(-((q - 1.08) / .13) ** 2)
+    for _ in range(60): cx, cz, r = rng.uniform(-26, 26), rng.uniform(6, 80), rng.uniform(.5, 3.4); q = np.sqrt((xx - cx) ** 2 + (zz - cz) ** 2) / r; g += np.where(q < 1, -.32 * (1 - q ** 3), 0) + .2 * np.exp(-((q - 1.08) / .13) ** 2) * (zz < cz + r) + .1 * np.exp(-((q - 1.08) / .13) ** 2)
     G = dk + (lt - dk) * np.clip(g, 0, 1.15)[..., None]
     if k == 'lava': G = np.where((g < .12)[..., None], np.array([255, 120, 30]), G)
     fog = np.exp(-rows / 26)[:, None, None] * .55; im[hz:] = G * (1 - fog) + low * fog; return k, crush(np.clip(im, 0, 255)).astype(np.uint8)
@@ -165,10 +165,10 @@ def main(parts):
         kind, acc = FACTIONS[f]
         for who in {'republic': ['trooper', 'marauder'], 'rebel': ['militia', 'tank'], 'bug': ['warrior', 'spitter', 'caster', 'brain']}[kind]:
             for pose, n in (('run', 6), ('shoot', 2), ('die', 3)):
-                for i in range(n): J['troops'].append(('man', f'{f}.{who}.{pose}{i}', (who, pose, {'run': i / 6, 'shoot': .2 + .6 * i, 'die': (i + 1) / 3}[pose], '#4a6f9c' if f == 'republic' else acc)))
+                for i in range(n): J['troops'].append(('man', f'{f}.{who}.{pose}{i}', (who, pose, {'run': i / 6, 'shoot': .2 + .6 * i, 'die': (i + 1) / 3}[pose], '#2f74d0' if f == 'republic' else acc)))
         J['ui'] += [('hat', f'hat.{f}.{i}', (f, w)) for i, w in enumerate((26, 34, 44))]
         if f != 'republic': J['ui'].append(('face', f'face.{f}', f))
-    J['troops'] += [('man', 'republic.trooper.drop0', ('trooper', 'drop', 0, '#4a6f9c')), ('man', 'republic.marauder.drop0', ('marauder', 'drop', 0, '#4a6f9c')), ('man', 'capsule', ('capsule', '', 0, ''))]
+    J['troops'] += [('man', 'republic.trooper.drop0', ('trooper', 'drop', 0, '#2f74d0')), ('man', 'republic.marauder.drop0', ('marauder', 'drop', 0, '#2f74d0')), ('man', 'capsule', ('capsule', '', 0, ''))]
     for k, n, size in (('boom', 9, 36), ('nuke', 14, 92), ('plasma', 8, 40)): J['troops'] += [('fx', f'{k}{i}', (k, i / (n - 1), size)) for i in range(n)]
     J['ui'] += [('face', f'face.{w}', w) for w in ('marshal', 'anchor', 'sergeant', 'boffin')] + [('icon', f'icon.{k}', k) for k in 'range speed guns shields mini suits radical credits metal honour foundry battery barracks nuke troops temp gravity pop'.split()]
     J['title'] = [('hero', f'hero.{k}', k) for k in ('port', 'salute', 'flag')]

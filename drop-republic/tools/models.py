@@ -109,7 +109,7 @@ def bugship(k, accent='#c8402c'):
 def trooper(pose, t=0, kind='trooper', accent='#4a6f9c'):
     """pose: run, shoot, idle, die, drop. t runs 0..1 through the cycle."""
     big = kind == 'marauder'; mil = kind == 'militia'
-    M = {1: Mat('#6d7a68' if not mil else '#9a7f58', .35, 18, tex=mottle(9, .4)), 2: Mat('#3d4540' if not mil else '#54453a', .35, 16), 3: Mat(accent, .35, 18), 4: Mat('#ffb63d' if not mil else '#2b2b2b', .7, 30, glow=.55 if not mil else 0), 5: Mat('#23262a', .5, 20), 6: Mat('#c79b76', .2, 9), 7: Mat('#7fd4ff', 0, 9, glow=1.5)}
+    M = {1: Mat('#7f9a5c' if not mil else '#a9864e', .35, 18, tex=mottle(9, .4)), 2: Mat('#444f3c' if not mil else '#5e4836', .35, 16), 3: Mat(accent, .35, 18), 4: Mat('#ffa51f' if not mil else '#2b2b2b', .7, 30, glow=.55 if not mil else 0), 5: Mat('#23262a', .5, 20), 6: Mat('#c79b76', .2, 9), 7: Mat('#7fd4ff', 0, 9, glow=1.5)}
     a = t * 360; sw = sin(a) if pose == 'run' else 0; bob = abs(cos(a)) * .04 if pose == 'run' else 0
     lean = {'run': -14, 'shoot': -4, 'idle': 0, 'die': 0, 'drop': 4}[pose]; fat = .75 if mil else 1.35 if big else 1
     def leg(side):
