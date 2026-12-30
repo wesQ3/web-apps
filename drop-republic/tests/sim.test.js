@@ -12,7 +12,7 @@ const home = S => S.planets.find(p => p.home === 0)
 
 { // the map
   let fair = 0
-  for (let i = 0; i < 60; i++) { const S = new Sim({ seed: i * 31 + 1, size: ['small', 'medium', 'large'][i % 3], shape: ['cloud', 'spiral', 'ring', 'lanes'][i % 4], foes: FOES.slice(i % 4, i % 4 + 3) }); if (S.players.every(P => { const h = S.planets.find(p => p.home === P.id); return S.planets.filter(p => p !== h && dist(p, h) <= 6.2).length >= 3 }) && new Set(S.planets.map(p => p.name)).size === S.planets.length) fair++ }
+  for (let i = 0; i < 60; i++) { const S = new Sim({ seed: i * 31 + 1, size: ['small', 'medium', 'large'][i % 3], shape: ['cloud', 'spiral', 'ring', 'lanes'][i % 4], foes: FOES.slice(i % 4, i % 4 + (i % 3 ? 3 : 2)) }); if (S.players.every(P => { const h = S.planets.find(p => p.home === P.id); return S.planets.filter(p => p !== h && dist(p, h) <= 6.2).length >= 3 }) && new Set(S.planets.map(p => p.name)).size === S.planets.length) fair++ }
   ok(fair === 60, `every home has three neighbours in first reach (${fair}/60)`)
 }
 { // habitability and money

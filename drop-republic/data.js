@@ -73,7 +73,7 @@ export const LEVELS = [
   { id: 'veteran', name: 'Veteran', income: 1.3, aggro: 1.15, start: 1, blurb: 'They have been told how badly this will hurt and came anyway.' },
   { id: 'marshal', name: 'Sky Marshal', income: 1.7, aggro: 1.05, start: 2, blurb: 'Everybody drops. Nobody comes back.' },
 ]
-export const SIZES = { small: { name: 'Sector', n: 14 }, medium: { name: 'Cluster', n: 24 }, large: { name: 'Quadrant', n: 38 } }
+export const SIZES = { small: { name: 'Sector', n: 14, foes: 2 }, medium: { name: 'Cluster', n: 24, foes: 3 }, large: { name: 'Quadrant', n: 38, foes: 4 } }
 export const SHAPES = { cloud: 'Cloud', spiral: 'Spiral', ring: 'Ring', lanes: 'Two shores' }
 
 // Citizenship: honour comes from battles and liberated worlds. Each step enfranchises a new class of veterans, who vote in a doctrine.
