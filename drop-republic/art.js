@@ -2,15 +2,18 @@
 const base = new URL('./art/', import.meta.url)
 const imgs = {}, S = {}
 let worlds, worldRow
+// Still pictures of the busts in heads.js, in the order tools/busts/shoot.js takes them.
+export const FACES = ['marshal', 'sergeant', 'anchor', 'boffin', 'ballot', 'carthage', 'quiet', 'vermilion', 'ochre', 'viridian']
 const picture = n => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Could not load ' + n)); i.src = new URL(n + '.png', base) })
 export const img = n => imgs[n]
 export const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c }
 
 export async function load(progress) {
-  const meta = await (await fetch(new URL('atlas.json', base))).json(), names = ['title', 'logo', 'neb-sky', 'worlds', 'ui', 'ships', 'troops', 'neb-ember']
+  const meta = await (await fetch(new URL('atlas.json', base))).json(), names = ['title', 'logo', 'neb-sky', 'worlds', 'ui', 'ships', 'troops', 'neb-ember', 'faces']
   let n = 0
   await Promise.all(names.map(async k => { imgs[k] = await picture(k); progress?.(++n / names.length) }))
   for (const k of ['ships', 'troops', 'ui', 'title']) for (const [name, r] of Object.entries(meta[k])) S[name] = { i: imgs[k], r }
+  FACES.forEach((k, i) => { S['face.' + k] = { i: imgs.faces, r: [i * 64, 0, 64, 64, 32, 64] } })
   const c = canvas(imgs.worlds.width, imgs.worlds.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(imgs.worlds, 0, 0)
   worlds = x.getImageData(0, 0, c.width, c.height); worldRow = Object.fromEntries(meta.worlds.map((k, i) => [k, i]))
 }

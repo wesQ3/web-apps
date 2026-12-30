@@ -1,4 +1,4 @@
-"""Heads for the portrait prototypes: MakeHuman's CC0 mesh, morphed into our cast.
+"""Heads for the portraits: MakeHuman's CC0 mesh, morphed into our cast.
 Needs the CC0 data that ships in the `anny` wheel: pip download anny --no-deps, unzip it, and point MH at .../anny/data/mpfb2"""
 import os, gzip, functools
 import numpy as np

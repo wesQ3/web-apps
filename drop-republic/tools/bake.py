@@ -2,7 +2,7 @@
 import sys, os, json, io
 from multiprocessing import Pool
 from PIL import Image, ImageFont, ImageDraw
-from faces import *
+from posters import *
 os.environ['OMP_NUM_THREADS'] = '1'
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, '..', 'art')
 FACTIONS = {'republic': ('republic', '#3f74b0'), 'vermilion': ('bug', '#c8402c'), 'ochre': ('bug', '#d99a1e'), 'viridian': ('bug', '#4c9a3c'), 'ballot': ('rebel', '#b45cc8'), 'carthage': ('rebel', '#e8dcb4'), 'quiet': ('rebel', '#2fa89a')}
@@ -18,9 +18,6 @@ def job(a):
         who, pose, t, acc = args; m = trooper(pose, t, who, acc) if who in ('trooper', 'marauder', 'militia') else tank(pose, t, acc) if who == 'tank' else capsuleship() if who == 'capsule' else bug(who, pose, t, acc)
         big = who in ('brain',); return name, bake(render(*m, 64 if big else 48, 48, (64 if big else 48) / 22.5, yaw=24 if who in ('trooper', 'marauder', 'militia', 'tank') else -24, pitch=22, center=(0, .75), ss=4), gain=1.35, outline=(12, 11, 14)), (32 if big else 24, 41)
     if kind == 'hat': f, w = args; k, c = FACTIONS[f]; return name, bake(render(*hat(k, '#5b9bd6' if k == 'republic' else c), w, w, 2.0, yaw=-18, pitch=14, center=(0, .3), ss=5), gain=1.35), (w // 2, int(w * .65))
-    if kind == 'face':
-        w = args; m = bugface(FACTIONS[w][1]) if w in FACTIONS and FACTIONS[w][0] == 'bug' else head(w); y = {'marshal': -22, 'anchor': 14, 'sergeant': 20, 'boffin': -16, 'ballot': -18, 'carthage': 20, 'quiet': 12}.get(w, 16)
-        return name, bake(render(*m, 88, 92, 1.75 if w not in ('vermilion', 'ochre', 'viridian') else 1.95, yaw=y, pitch=4, ss=4), gain=1.2), (44, 92)
     if kind == 'icon': return name, bake(render(*icon(args), 26, 26, 1.5, yaw=-28, pitch=24, ss=6, shadow=False), gain=1.45, outline=(12, 14, 20)), (13, 13)
     if kind == 'fx': return name, blast(*args), (args[2] // 2, args[2] // 2)
     if kind == 'hero':
@@ -167,10 +164,9 @@ def main(parts):
             for pose, n in (('run', 6), ('shoot', 2), ('die', 3)):
                 for i in range(n): J['troops'].append(('man', f'{f}.{who}.{pose}{i}', (who, pose, {'run': i / 6, 'shoot': .2 + .6 * i, 'die': (i + 1) / 3}[pose], '#2f74d0' if f == 'republic' else acc)))
         J['ui'] += [('hat', f'hat.{f}.{i}', (f, w)) for i, w in enumerate((26, 34, 44))]
-        if f != 'republic': J['ui'].append(('face', f'face.{f}', f))
     J['troops'] += [('man', 'republic.trooper.drop0', ('trooper', 'drop', 0, '#2f74d0')), ('man', 'republic.marauder.drop0', ('marauder', 'drop', 0, '#2f74d0')), ('man', 'capsule', ('capsule', '', 0, ''))]
     for k, n, size in (('boom', 9, 36), ('nuke', 14, 92), ('plasma', 8, 40)): J['troops'] += [('fx', f'{k}{i}', (k, i / (n - 1), size)) for i in range(n)]
-    J['ui'] += [('face', f'face.{w}', w) for w in ('marshal', 'anchor', 'sergeant', 'boffin')] + [('icon', f'icon.{k}', k) for k in 'range speed guns shields mini suits radical credits metal honour foundry battery barracks nuke troops temp gravity pop'.split()]
+    J['ui'] += [('icon', f'icon.{k}', k) for k in 'range speed guns shields mini suits radical credits metal honour foundry battery barracks nuke troops temp gravity pop'.split()]
     J['title'] = [('hero', f'hero.{k}', k) for k in ('port', 'salute', 'flag')]
     save = lambda n, a, q=96: Image.fromarray(a).quantize(q, dither=0).save(os.path.join(OUT, n + '.png'), optimize=True)
     with Pool(4) as P:

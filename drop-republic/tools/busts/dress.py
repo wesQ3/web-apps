@@ -39,11 +39,11 @@ def f_mouth(s):
     i = np.nonzero(lips() > .3)[0]; L = s.W[i]; top = L[L[:, 1] > np.median(L[:, 1])]; return np.array([0, top[:, 1].max(), top[:, 2].max()])
 
 class Figure:
-    def __init__(s, who, seg=48, low=False, **expr):
-        s.who = who; s.low = low; W = person(who, **expr); N0 = person(who); s.o = np.concatenate([N0[IDX[e]] for e in EYES]).mean(0); s.o[2] = N0[IDX['body']][:, 2][np.abs(N0[IDX['body']][:, 1] - s.o[1]) < .1].max(); W = W - s.o; W[IDX[TEETH[1]]] += np.array([0, -.42, -.08]) * expr.get('mouth_open', 0); s.neutral = N0 - s.o; s.W = W; s.parts = []
+    def __init__(s, who, seg=48, low=False):
+        s.who = who; s.low = low; W = person(who); N0 = person(who); s.o = np.concatenate([N0[IDX[e]] for e in EYES]).mean(0); s.o[2] = N0[IDX['body']][:, 2][np.abs(N0[IDX['body']][:, 1] - s.o[1]) < .1].max(); W = W - s.o; s.neutral = N0 - s.o; s.W = W; s.parts = []
         s.eye = [N0[IDX[e]].mean(0) - s.o for e in EYES]; s.er = np.ptp(N0[IDX[EYES[0]]][:, 0]) / 2
         H = s.neutral; skull = H[IDX['body']]; band = skull[np.abs(skull[:, 1] - .62) < .12]; s.hx, s.hz = np.abs(band[:, 0]).max(), np.ptp(band[:, 2]) / 2; s.hc = band[:, 2].mean() * 0 + (band[:, 2].max() + band[:, 2].min()) / 2; s.top = skull[:, 1].max()
-        near = W[:, 1] > -3.3; bare = H[:, 1] < {'marshal': .64, 'sergeant': .46, 'anchor': 9}[who]
+        near = W[:, 1] > -3.3; bare = H[:, 1] < {'marshal': .64, 'sergeant': .46}.get(who, 9)
         s.add('skin', W, tris(('body',), near & bare & (H[:, 1] > -1.95)), smooth=True)
         for e in EYES: s.add('eye', W, tris((e,)))
         s.add('teeth', W, tris(TEETH)); T = tris(('helper-tights',), near)
@@ -94,21 +94,50 @@ class Figure:
         for j in range(rows - 1):
             for i in range(n - 1): p = j * n + i; T += [[p, p + n, p + n + 1], [p, p + n + 1, p + 1]]
         T = np.array(T, np.int32); V = V.reshape(-1, 3); s.add('hair', V, T); s.add('under', V - normals(V, T) * .05, T[:, ::-1])
+    def drape(s, mat, seg, top, hem, puff, wave=0, rows=8, close=0):
+        """Hair or cloth hung over the skull: gathered at `top`, pushed out by puff(angle, down) and cut off at hem(angle)."""
+        n = 17 if s.low else seg * 2 + 1; rows = rows if s.low else 19; a = np.radians(np.linspace(-180, 180, n)); d = np.stack([np.sin(a), 0 * a, np.cos(a)], 1); end = hem(a); V = np.zeros((rows, n, 3))
+        for j in range(rows):
+            t = j / (rows - 1); up = min(1, t / .42); dn = max(0, (t - .42) / .58); w = np.sin(up * np.pi / 2) ** .9; R = d * [s.hx, 0, s.hz] + [0, 0, s.hc] + d * (puff(a, dn) + wave * np.sin(a * 11) * w)[:, None]; V[j] = np.array(top) * (1 - w) + R * w; V[j, :, 1] = .72 + (top[1] - .72) * np.cos(up * np.pi / 2) ** 1.15 + dn * (end - .72); V[j, :, 0] *= 1 - close * dn ** 2 * np.exp(-((np.abs(a) - .85) / .45) ** 2)
+        T = np.array([t for j in range(rows - 1) for i in range(n - 1) for p in (j * n + i,) for t in ([p, p + n, p + n + 1], [p, p + n + 1, p + 1])], np.int32); V = V.reshape(-1, 3); s.add(mat, V, T); s.add('under', V - normals(V, T) * .05, T[:, ::-1])
+    def boffin(s, seg):
+        # Hair everywhere but on top, and spectacles.
         for q in (-1, 1):
-            V, T = lathe([(.001, .07), (.06, .035), (.07, 0), (.06, -.035), (.001, -.07)], 8, (q * .80, -.52, -.72)); s.add('gold', V, T)
+            for c, r in (((q * .84, .16, -1.12), (.26, .46, .42)), ((q * .66, .52, -1.42), (.36, .40, .44))):
+                V, T = lathe([(np.sin(t), -np.cos(t)) for t in np.linspace(.02, np.pi - .02, 5 if s.low else 12)], 7 if s.low else 20); V = V * (1 + .34 * (noise(V + [q, 0, r[0] * 9], 2.1, 7) - .5))[:, None]; s.add('hair', V * r + c, T)
+            ex, ey, ez = s.eye[1] if s.eye[1][0] * q > 0 else s.eye[0]; z = ez + s.er + .13; n = 8 if s.low else 28; a = np.linspace(0, 2 * np.pi, n, endpoint=False) + np.pi / 8; V = np.concatenate([np.stack([ex + np.cos(a) * R, ey + np.sin(a) * R, 0 * a + z + dz], 1) for R, dz in ((.27, -.02), (.235, .03), (.195, -.02))]); T = np.array([t for j in (0, 1) for i in range(n) for p, o in ((j * n + i, j * n + (i + 1) % n),) for t in ([p, o + n, o], [p, p + n, o + n])], np.int32); T = T[:, ::-1] if np.cross(V[T[0][1]] - V[T[0][0]], V[T[0][2]] - V[T[0][0]])[2] < 0 else T; s.add('wire', V, T)
+            V, T = box((q * .84, ey + .05, (z - 1.0) / 2), (.04, .06, z + 1.0)); s.add('wire', V, T, sharp=True); V, T = box((q * (.84 + abs(ex) + .24) / 2, ey + .05, z - .02), (.62 - abs(ex), .06, .04)); s.add('wire', V, T, sharp=True)
+        V, T = box((0, ey + .05, z), (.18, .045, .04)); s.add('wire', V, T, sharp=True)
+    def ballot(s, seg):
+        s.drape('hair', seg, (0, s.top + .02, s.hc + .1), lambda a: .52 - .16 * sm(.5, -.6, a) - 2.2 * sm(.62, .86, np.abs(a)), lambda a, dn: .07 + .05 * np.sin(np.pi * dn) + .13 * dn * np.exp(-((np.abs(a) - .9) / .35) ** 2) - .06 * dn * (np.abs(a) > 1.4), .012)
+        lean = lambda V: V * [1, 1, 1] + np.stack([.55 * (V[:, 1] - .62), -.20 * V[:, 0], 0 * V[:, 0]], 1)
+        V, T = s.ring([(1.02, .52), (1.03, .68)], seg, .13); s.add('band', lean(V), T); V, T = s.ring([(1.02, .67), (1.34, .80), (1.36, .93), (1.06, 1.10), (.5, 1.17), (.001, 1.18)], seg, .13); s.add('beret', lean(V), T)
+        b = lathe([(.001, .03), (.09, .02), (.12, -.01)], 6); s.add('gold', lean(b[0][:, [0, 2, 1]] * [1, 1, 1] + [-.34, .60, s.hc + s.hz + .16]), b[1])
+    def carthage(s, seg):
+        def hem(a): b = np.abs(a); return .46 - .46 * sm(.70, 1.2, b) + .16 * sm(1.3, 1.5, b) - 1.0 * sm(1.9, 2.3, b)
+        s.drape('hair', seg, (0, s.top + .16, s.hc), hem, lambda a, dn: .075 - .30 * dn * sm(1.7, 2.4, np.abs(a)), .012)
+        V, T = s.ring([(1.0, .40), (1.03, .46), (1.0, .52)], seg, .16); s.add('gold', V, T)
+        for q in (-1, 1): V, T = lathe([(.001, -.07), (.06, 0), (.001, .07)], 6, (q * .82, -.50, -.95)); s.add('gold', V, T)
+        t = lambda V: tilt(V, 12, (0, -1.7, s.hc)); V, T = lathe([(.84, -.10), (.92, -.02), (.83, .06), (.76, -.02)], seg, (0, -1.66, s.hc + .02), 1, 1); s.add('gold', t(V), T); b = lathe([(.001, .10), (.10, .05), (.13, -.02)], 7); s.add('gem', t(b[0][:, [0, 2, 1]] + [0, -1.74, s.hc + .88]), b[1])
+    def quiet(s, seg):
+        s.drape('hood', seg, (0, s.top + .30, s.hc - .1), lambda a: .62 - 2.55 * sm(.66, .98, np.abs(a)), lambda a, dn: .20 + .06 * np.sin(np.pi * dn) + .10 * dn * (np.abs(a) > 1.5) + .16 * dn * np.exp(-((np.abs(a) - .9) / .3) ** 2), close=.42)
+        b = lathe([(.001, .05), (.11, .03), (.15, -.02)], 8); s.add('gold', b[0][:, [0, 2, 1]] + [0, .74, s.hc + s.hz + .21], b[1])
     def mesh(s):
         V, T, N, M, k = [], [], [], [], 0
         for i, (m, v, t, n, u) in enumerate(s.parts): V.append(v); T.append(t + k); N.append(n); M.append(np.full(len(t), i)); k += len(v)
         s.V, s.T, s.N, s.M = map(np.concatenate, (V, T, N, M)); s.lip = np.concatenate([lips()[u] if m == 'skin' else np.zeros(len(v)) for m, v, t, n, u in s.parts]); s.H = np.concatenate([s.neutral[u] if m == 'skin' else v for m, v, t, n, u in s.parts]); return s
 
-SKIN = {'marshal': ('#d8a183', '#b9654f', '#8d5a4a'), 'sergeant': ('#8a5638', '#7a3b28', '#3d2219'), 'anchor': ('#ecbd9c', '#dd7f69', '#a56a55')}
-LIP = {'marshal': '#a8604f', 'sergeant': '#6f3a30', 'anchor': '#b8322f'}; IRIS = {'marshal': '#5b86ad', 'sergeant': '#4a2a16', 'anchor': '#3f7f6b'}
-HAIR = {'marshal': '#cfcbc2', 'sergeant': '#17110f', 'anchor': '#cf9440'}
-CLOTH = {'marshal': {'coat': '#33434f', 'collar': '#33434f', 'cap': '#33434f', 'band': '#171c22', 'peak': '#0e1013', 'gold': '#e0a93a', 'board': '#c08f30', 'tash': '#d5d1c7'}, 'sergeant': {'coat': '#6b7050', 'collar': '#5c6144', 'hat': '#8a7a50', 'strap': '#3a2416', 'gold': '#d8a83c'}, 'anchor': {'coat': '#a5262b', 'collar': '#e9e4d8', 'gold': '#e0b04a', 'hair': '#cf9440', 'under': '#5a3514'}}
+SKIN = {'marshal': ('#d8a183', '#b9654f', '#8d5a4a'), 'sergeant': ('#8a5638', '#7a3b28', '#3d2219'), 'anchor': ('#ecbd9c', '#dd7f69', '#a56a55'), 'boffin': ('#bd8d66', '#a8644a', '#74492f'), 'ballot': ('#c48f68', '#b0644c', '#784a32'), 'carthage': ('#cf9b73', '#b8664a', '#85543a'), 'quiet': ('#7d4f35', '#6c3528', '#3a2017')}
+LIP = {'marshal': '#a8604f', 'sergeant': '#6f3a30', 'anchor': '#b8322f', 'boffin': '#9a5a48', 'ballot': '#9c3f4c', 'carthage': '#9c5344', 'quiet': '#6b3a32'}; IRIS = {'marshal': '#5b86ad', 'sergeant': '#4a2a16', 'anchor': '#3f7f6b', 'boffin': '#5a4630', 'ballot': '#7a5426', 'carthage': '#4f7040', 'quiet': '#7a5a34'}
+HAIR = {'marshal': '#cfcbc2', 'sergeant': '#17110f', 'anchor': '#cf9440', 'boffin': '#dcd8cc', 'ballot': '#2c1830', 'carthage': '#3d2616', 'quiet': '#140e0c'}
+CLOTH = {'marshal': {'coat': '#33434f', 'collar': '#33434f', 'cap': '#33434f', 'band': '#171c22', 'peak': '#0e1013', 'gold': '#e0a93a', 'board': '#c08f30', 'tash': '#d5d1c7'}, 'sergeant': {'coat': '#6b7050', 'collar': '#5c6144', 'hat': '#8a7a50', 'strap': '#3a2416', 'gold': '#d8a83c'}, 'anchor': {'coat': '#a5262b', 'collar': '#e9e4d8', 'gold': '#e0b04a', 'hair': '#cf9440', 'under': '#5a3514'},
+         'boffin': {'coat': '#dde0da', 'hair': '#e2ded2', 'wire': '#1b1e24'}, 'ballot': {'coat': '#6d4180', 'hair': '#33203a', 'under': '#1c1220', 'beret': '#8a4aa0', 'band': '#2a1830', 'gold': '#e0b04a'},
+         'carthage': {'coat': '#d9cca6', 'hair': '#4a2f1b', 'under': '#24160d', 'gold': '#e3b244', 'gem': '#b3222e'}, 'quiet': {'coat': '#2f8f86', 'hood': '#35a096', 'under': '#144a47', 'gold': '#e3b244'}}
 SPEC = {'peak': (1.0, 40), 'gold': (1.1, 22), 'hair': (.35, 16), 'tash': (.1, 10), 'eye': (1.0, 90), 'skin': (.16, 12), 'strap': (.3, 20), 'band': (.12, 10)}
 
 def paint(f, mat, P, H, lip):
     """Albedo at points of one part. P is where they are, H where they would be on a face at rest."""
+    if hasattr(f, 'paint'): return f.paint(mat, P)
     who = f.who; x, y, z = H.T; ax = np.abs(x)
     if mat == 'eye':
         c = f.eye[0] if P[:, 0].mean() * f.eye[0][0] > 0 else f.eye[1]; q = (P - c) / f.er; look = np.array([0, -.02, 0]); d = np.hypot(q[:, 0] - look[0] + (.05 if c[0] < 0 else -.05), q[:, 1] - look[1]); col = mix(hexa('#e9e0d6') * np.ones((len(P), 3)), hexa('#c98a7c'), sm(.55, 1.0, np.abs(q[:, 0])) * .6)
@@ -116,9 +145,17 @@ def paint(f, mat, P, H, lip):
     if mat == 'teeth': return np.ones((len(P), 3)) * hexa('#d8cdb8')
     if mat != 'skin':
         col = np.ones((len(P), 3)) * hexa(CLOTH[who][mat]); px, py, pz = P.T
-        if mat == 'hair': a = np.arctan2(px - .1, pz - f.hc); s = noise(np.stack([a * 9, py * .5, 0 * a], 1), 1.6, 3); col = col * (.62 + .75 * s)[:, None]; col = mix(col, hexa('#7a4a1c'), sm(.35, 0, s) * .5); return col
+        if mat == 'hair': a = np.arctan2(px - .1, pz - f.hc); s = noise(np.stack([a * 9, py * .5, 0 * a], 1), 1.6, 3); col = col * (.62 + .75 * s)[:, None]; col = mix(col, hexa(CLOTH[who][mat]) * .35 if who != 'anchor' else hexa('#7a4a1c'), sm(.35, 0, s) * .5); return col
         if mat == 'tash': return col * (.6 + .6 * noise(P * [1, .25, 1], 26, 9))[:, None]
-        if mat in ('coat', 'cap', 'hat', 'collar'): col = col * (.88 + .2 * noise(P, 7, 5))[:, None]
+        if mat in ('coat', 'cap', 'hat', 'collar', 'beret', 'hood'): col = col * (.88 + .2 * noise(P, 7, 5))[:, None]
+        if mat == 'hood': a = np.arctan2(px, pz - f.hc); return col * (.80 + .30 * noise(np.stack([a * 5, py * .35, 0 * a], 1), 1.5, 2))[:, None]
+        if mat == 'coat' and who in ('boffin', 'ballot', 'carthage', 'quiet'):
+            front = pz > -.9; rad = np.hypot(px / .72, (pz - f.hc + .12) / .76); throat = (rad < 1) & (py > -1.92); put = lambda m, c: np.where(m[:, None], hexa(c), col)
+            if who == 'boffin':
+                v = .12 + (py + 2.8) * .46; inside = (np.abs(px) < v) & front; w = v + .26 - np.abs(py + 2.15) * .12; col = put((np.abs(px) < w) & ~inside & front, '#c6ccc8'); col = put((np.abs(np.abs(px) - w) < .016) & front, '#6d777c'); col = put(inside | throat, '#93aabb'); col = put((np.abs(px) < .10 - .05 * (py + 1.95)) & front & (py < -1.72), '#9c2f2a'); col = put((np.hypot(px, py + 1.76) < .12) & front, '#7d2220'); return put((np.abs(px - .92) < .03) & (np.abs(py + 2.38) < .16) & front, '#b3372f')
+            if who == 'ballot': col = put(throat | (rad < 1.12) & (py > -1.98), '#3f2350'); col = put((np.abs(px * .8 + py + 2.35) < .13), '#241728'); col = put((np.abs(px * .8 + py + 2.35) < .10) & (np.abs(px) < .09) & front, '#e0b04a'); return put((np.abs(px) < .014) & front & (np.abs(px * .8 + py + 2.35) > .13), '#3a2146')
+            if who == 'carthage': col = col * (.78 + .34 * noise(np.stack([px * 5, py * .4, pz * 0], 1), 1.6, 8))[:, None]; col = put(np.abs(px * .75 - py - 2.45) < .24, '#8f2f3c'); col = put(np.abs(np.abs(px * .75 - py - 2.45) - .24) < .025, '#e3b244'); return put(throat, SKIN[who][0])
+            col = col * (.74 + .4 * noise(np.stack([px * 4, py * .5, pz * 0], 1), 1.7, 6))[:, None]; col = put(throat, '#1d625d'); return put((np.abs(np.abs(px) - .20) < .03) & front, '#e3b244')
         if mat == 'coat' and who != 'anchor':
             edge = -1.80 + .30 * np.clip(-pz - .5, 0, 1); rad = np.hypot(px / .70, (pz - f.hc + .12) / .74); neck = (py > edge - .1) & (rad < 1)
             if who == 'marshal': tab = neck & (np.abs(np.abs(px) - .27) < .13) & (pz > -.75) & (py < edge + .30) & (py > edge + .06); col = np.where(tab[:, None], hexa('#a8332b'), col); col = np.where((np.hypot(np.abs(px) - .27, py - edge - .18) < .05)[:, None] & tab[:, None], hexa('#f0c050'), col); col = np.where(((np.abs(rad - 1.03) < .035) & (py > edge - .3))[:, None], hexa('#e0a93a'), col)
@@ -138,17 +175,21 @@ def paint(f, mat, P, H, lip):
     base_, blush, dark = map(hexa, SKIN[who]); ex, ey = abs(f.eye[0][0]), f.eye[0][1]; col = np.ones((len(P), 3)) * base_
     col = col * (.93 + .14 * noise(H, 3.2, 1) + .05 * noise(H, 16, 2))[:, None]
     nose = np.exp(-(x ** 2 / .035 + (y + .42) ** 2 / .05)) * (z > -.12); chk = np.exp(-((ax - .46) ** 2 / .05 + (y + .42) ** 2 / .05)); earm = sm(.68, .76, ax) * sm(.35, .1, np.abs(y + .2)) * (z < -.6)
-    old = who == 'marshal'; col = mix(col, blush, np.clip((.42 if old else .3) * nose + (.38 if who != 'sergeant' else .2) * chk + .45 * earm, 0, .8))
-    sock = np.exp(-((ax - ex) ** 2 / .06 + (y - ey) ** 2 / .022)); col = mix(col, dark, sock * (.4 if who != 'anchor' else .22))
+    old = who in ('marshal', 'boffin'); col = mix(col, blush, np.clip((.42 if old else .3) * nose + (.38 if who not in ('sergeant', 'quiet') else .2) * chk + .45 * earm, 0, .8))
+    sock = np.exp(-((ax - ex) ** 2 / .06 + (y - ey) ** 2 / .022)); col = mix(col, dark, sock * (.4 if who not in WOMEN else .22))
     # Lids, brows and the shadow of a beard.
     if who == 'anchor': col = mix(col, hexa('#7d4a58'), np.exp(-((ax - ex) ** 2 / .035 + (y - ey - .10) ** 2 / .005)) * .75)
-    bx = (ax - ex + .17) / .42; arch = {'marshal': .235 + .05 * np.sin(np.clip(bx, 0, 1) * 2.2), 'sergeant': .20 + .10 * np.sin(np.clip(bx, 0, 1) * 2.3), 'anchor': .285 + .055 * np.sin(np.clip(bx, 0, 1) * 2.4)}[who]; th = {'marshal': .062, 'sergeant': .05, 'anchor': .03}[who] * (1.15 - .75 * np.clip(bx, 0, 1))
-    brow = sm(1.35, .75, np.abs(y - ey - arch) / th) * sm(-.06, .04, bx) * sm(1.08, .95, bx) * (z > -.75); brow = brow * (.72 + .5 * noise(H * [1, .3, 1], 30, 4)).clip(0, 1); col = mix(col, hexa({'marshal': '#d8d4ca', 'sergeant': '#120c0a', 'anchor': '#7a4f22'}[who]), brow * .95)
-    if who != 'anchor':
+    bx = (ax - ex + .17) / .42; arch = {'marshal': .235 + .05 * np.sin(np.clip(bx, 0, 1) * 2.2), 'sergeant': .20 + .10 * np.sin(np.clip(bx, 0, 1) * 2.3), 'anchor': .285 + .055 * np.sin(np.clip(bx, 0, 1) * 2.4), 'boffin': .27 + .07 * np.sin(np.clip(bx, 0, 1) * 2.2), 'ballot': .20 + .10 * np.sin(np.clip(bx, 0, 1) * 2.0), 'carthage': .23 + .08 * np.sin(np.clip(bx, 0, 1) * 2.4), 'quiet': .235 + .05 * np.sin(np.clip(bx, 0, 1) * 2.6)}[who]; th = {'marshal': .062, 'sergeant': .05, 'anchor': .03, 'boffin': .07, 'ballot': .036}.get(who, .048) * (1.15 - .75 * np.clip(bx, 0, 1))
+    brow = sm(1.35, .75, np.abs(y - ey - arch) / th) * sm(-.06, .04, bx) * sm(1.08, .95, bx) * (z > -.75); brow = brow * (.72 + .5 * noise(H * [1, .3, 1], 30, 4)).clip(0, 1); col = mix(col, hexa({'marshal': '#d8d4ca', 'anchor': '#7a4f22'}.get(who, HAIR[who])), brow * .95)
+    if who in ('carthage', 'quiet'):      # goatees: chin, corners and lip
+        my = f_mouth(f)[1] - .02; tuft = np.maximum.reduce([sm(.32, .22, ax) * sm(my - .24, my - .31, y) * sm(-1.36, -1.22, y), np.exp(-((ax - .29) / .055) ** 2) * sm(my - .42, my - .34, y) * sm(my + .10, my + .02, y), np.exp(-((y - my - .07 + .16 * ax) / .045) ** 2) * sm(.33, .27, ax)]) * (z > -.75) * (1 - np.clip(lip * 3, 0, 1)); col = mix(col, hexa(HAIR[who]), np.clip(tuft * 1.15, 0, .92))
+    if who == 'ballot':
+        t = np.clip(((x - .30) * .22 + (y + .28) * -.36) / (.22 ** 2 + .36 ** 2), 0, 1); col = mix(col, hexa('#e8b7a0'), sm(.030, .014, np.hypot(x - .30 - .22 * t, y + .28 + .36 * t)) * (z > -.6) * .9); col = mix(col, hexa('#4a2236'), np.exp(-((ax - ex) ** 2 / .03 + (y - ey - .08) ** 2 / .005)) * .7)
+    if who not in WOMEN:
         jaw = sm(-.55, -.72, y) * sm(-1.25, -1.05, y) * (z > -.95); up = np.exp(-((y + .63) ** 2 / .006)) * sm(.4, .3, ax) * (z > -.4); col = mix(col, hexa('#7e7370' if old else '#2a1812'), np.clip(np.maximum(jaw, up), 0, 1) * (.30 if old else .38))
-    hm = {'marshal': sm(.0, .12, y - .30 + .55 * sm(-.5, -.85, z)), 'sergeant': sm(.0, .10, y - .30 + .6 * sm(-.5, -.8, z)), 'anchor': sm(.5, .62, y)}[who] * sm(-.45, -.62, z + 0 * y)
-    if who != 'anchor': side = sm(-.62, -.74, z) * sm(-.42, -.25, y) * (1 - earm); col = mix(col, hexa(HAIR[who]), np.clip(np.maximum(hm, side) * 1.0, 0, 1) * (.9 if old else .8) * (ax < .80 + .4 * (y > .1)))
-    col = mix(col, hexa(LIP[who]), np.clip(lip * 2.4, 0, 1) * (.85 if who == 'anchor' else .5))
+    hm = {'marshal': sm(.0, .12, y - .30 + .55 * sm(-.5, -.85, z)), 'sergeant': sm(.0, .10, y - .30 + .6 * sm(-.5, -.8, z)), 'anchor': sm(.5, .62, y), 'ballot': sm(.40, .5, y), 'carthage': sm(.36, .46, y)}.get(who, 0 * y) * sm(-.45, -.62, z + 0 * y)
+    if who not in WOMEN and who != 'quiet': side = sm(-.62, -.74, z) * sm(-.42, -.25, y) * (1 - earm); col = mix(col, hexa(HAIR[who]), np.clip(np.maximum(hm, side) * 1.0, 0, 1) * (.9 if old else .8) * (ax < .80 + .4 * (y > .1)))
+    col = mix(col, hexa(LIP[who]), np.clip(lip * 2.4, 0, 1) * (.85 if who == 'anchor' else .65 if who == 'ballot' else .5))
     return col
 
 def light(f, P, N, key=(-.55, .62, .62), size=220, n=26, soft=False):
@@ -182,7 +223,7 @@ srgb = lambda c: (np.clip(c / (1 + c * .18), 0, 1) ** (1 / 2.2) * 255).astype(np
 if __name__ == '__main__':
     import sys
     from PIL import Image
-    S = Image.new('RGB', (1260, 1200), (38, 60, 98))
+    S = Image.new('RGB', (420 * len(FACES), 1200), (38, 60, 98))
     for i, w in enumerate(FACES):
         for j, y in enumerate((18, -32)):
             r = render(Figure(w), 420, 600, yaw=y, zoom=.98); im = np.array(S.crop((i * 420, j * 600, i * 420 + 420, j * 600 + 600))); im[r['m']] = srgb(r['col'])[r['m']]; S.paste(Image.fromarray(im), (i * 420, j * 600))

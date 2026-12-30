@@ -4,6 +4,7 @@ import { TECHS, TECH_IDS, TECH_MAX, techCost, HULLS, HULL_IDS, HULL_NAMES, HULL_
 import { MISSIONS, missionOptions, medals, randomMission } from './campaign.js'
 import { story, works, MANUAL } from './news.js'
 import { load, pic, canvas, paintBall } from './art.js'
+import * as heads from './heads.js'
 import { MapView } from './view.js'
 import { Stage } from './stage.js'
 import { drawTitle } from './title.js'
@@ -185,10 +186,10 @@ function menu() {
 
 // ---------- pop-ups ----------
 let answer = null
-const modal = html => { $('#modal').innerHTML = `<div class="plate">${html}</div>`; $('#modal').hidden = false; $('#modal').scrollTop = 0 }
+const modal = html => { $('#modal').innerHTML = `<div class="plate">${html}</div>`; $('#modal').hidden = false; $('#modal').scrollTop = 0; heads.show($('#modal .cast'), $('#modal .body p')?.textContent) }
 const shut = () => { $('#modal').hidden = true; $('#modal').innerHTML = '' }
 const ask = html => new Promise(ok => { answer = v => { answer = null; shut(); ok(v) }; modal(html) })
-const cast = (e, live = 'Newsnet') => `<div class="cast ${e.tone === 'bad' ? 'bad' : ''}"><span class="live">${live}</span>${pic('face.' + e.face, 1.6)}<h2 class="bug">${e.title}</h2></div>`
+const cast = (e, live = 'Newsnet') => `<div class="cast ${e.tone === 'bad' ? 'bad' : ''}" data-face="${e.face}">${pic('face.' + e.face, 2.5)}<span class="live">${live}</span><h2 class="bug">${e.title}</h2></div>`
 function bulletin(i = 0) {
   const e = wire[i]; if (!e) return shut()
   const rest = wire.map((w, j) => j === i ? '' : `<button data-act="read" data-arg="${j}" class="${w.tone}">${w.title}</button>`).join('')
@@ -198,7 +199,7 @@ async function vote() {
   while (S.votes() > 0) { const k = await ask(`${cast({ face: 'marshal', title: 'The veterans vote' }, 'Senate')}<div class="body"><p>Service guarantees citizenship. Choose the doctrine that wins the ballot. It lasts for the rest of the war.</p>${S.ballot().map(k => `<button class="pickd" data-act="answer" data-arg="${k}"><b>${DOCTRINES[k].name}</b>${DOCTRINES[k].text}</button>`).join('')}</div>`); S.adopt(k); sfx('medal') }
   wire = wire.filter(e => !e.vote); save(); draw()
 }
-function manual() { modal(`${cast({ face: 'sergeant', title: 'Would you like to know more?' }, 'Field manual')}<div class="body">${MANUAL.map(([t, i, x]) => `<div class="row" style="align-items:flex-start"><span style="width:${i.startsWith('face') ? 64 : 34}px;flex:none;overflow:hidden;max-height:62px">${pic(i, i.startsWith('face') ? .75 : 1.2)}</span><p class="grow"><span class="gold">${t}</span><br>${x}</p></div>`).join('')}<button class="btn red" data-act="shut">Close</button></div>`) }
+function manual() { modal(`${cast({ face: 'sergeant', title: 'Would you like to know more?' }, 'Field manual')}<div class="body">${MANUAL.map(([t, i, x]) => `<div class="row" style="align-items:flex-start"><span style="width:${i.startsWith('face') ? 64 : 34}px;flex:none;overflow:hidden;max-height:64px">${pic(i, i.startsWith('face') ? 1 : 1.2)}</span><p class="grow"><span class="gold">${t}</span><br>${x}</p></div>`).join('')}<button class="btn red" data-act="shut">Close</button></div>`) }
 
 // ---------- battle ----------
 async function fight({ battle: b, a, b: d }) {
@@ -336,7 +337,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 
 async function boot() {
   $('#title').innerHTML = '<div class="bar2"><i style="width:4%"></i></div>'; document.body.className = 'titled'
-  try { await Promise.all([load(k => { $('.bar2 i').style.width = 4 + k * 96 + '%' }), document.fonts.load('18px Jersey'), document.fonts.load('18px Ops')]) } catch (e) { $('#title').innerHTML = `<div class="scroll plate"><h2>The Republic is not available</h2><p style="margin:8px 0">Some files did not load. Check your connection and try again.</p><button class="btn red" onclick="location.reload()">Reload</button></div>`; console.error(e); return }
+  try { heads.load().catch(e => console.warn('No 3D portraits:', e)); await Promise.all([load(k => { $('.bar2 i').style.width = 4 + k * 96 + '%' }), document.fonts.load('18px Jersey'), document.fonts.load('18px Ops')]) } catch (e) { $('#title').innerHTML = `<div class="scroll plate"><h2>The Republic is not available</h2><p style="margin:8px 0">Some files did not load. Check your connection and try again.</p><button class="btn red" onclick="location.reload()">Reload</button></div>`; console.error(e); return }
   view = new MapView(low, high, tapped); fit(); titlePage(); requestAnimationFrame(frame)
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {})
 }
