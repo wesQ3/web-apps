@@ -41,8 +41,22 @@ i.pause{width:10px;height:11px;border:solid;border-width:0 3px}
 #tabs button{flex:1;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;font-size:11.5px;padding-bottom:6px;color:var(--dim)}
 #tabs img{height:24px;max-width:34px;object-fit:contain}
 #tabs button.on{background:var(--raise);color:var(--text);box-shadow:inset 0 3px 0 var(--gold)}
-#cards{display:flex;gap:6px;overflow-x:auto;padding:9px 8px 7px;scrollbar-width:none;overscroll-behavior-x:contain}
+#cards{display:flex;gap:6px;overflow-x:auto;scroll-padding-inline:40px;padding:9px 8px 7px;scrollbar-width:none;overscroll-behavior-x:contain}
 #cards::-webkit-scrollbar{display:none}
+/* Lists that run on: main.js sets .before and .after while there is more to see that way. */
+#shelf{position:relative}
+#cards{--l:0px;--r:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent)}
+#cards.before{--l:64px}#cards.after{--r:64px}
+#sheet,dialog{scrollbar-width:thin;scrollbar-color:#8a7060 transparent}
+#sheet{--t:0px;--b:0px;-webkit-mask-image:linear-gradient(transparent,#000 var(--t),#000 calc(100% - var(--b)),transparent);mask-image:linear-gradient(transparent,#000 var(--t),#000 calc(100% - var(--b)),transparent)}
+#sheet.before{--t:26px}#sheet.after{--b:40px}
+dialog::after{content:"▼";display:block;box-sizing:border-box;position:sticky;bottom:-18px;height:46px;margin:-46px -18px 0;padding-top:27px;font-size:12px;line-height:1;text-align:center;color:var(--gold);background:linear-gradient(transparent,var(--panel) 60%);pointer-events:none;visibility:hidden}
+dialog.after::after{visibility:visible}
+.more{display:none;position:absolute;top:9px;bottom:7px;width:34px;place-items:center;background:var(--raise);border:2px solid #120d0b;box-shadow:inset 0 2px 0 #55453b}
+.more.left{left:4px}.more.right{right:4px}
+.more::before{content:"";border:solid transparent;border-width:9px 0}
+.more.left::before{border-right:10px solid var(--gold)}.more.right::before{border-left:10px solid var(--gold)}
+#cards.before:not([hidden])~.left,#cards.after:not([hidden])~.right{display:grid}
 #cards button{flex:none;width:112px;background:var(--raise);border:2px solid #120d0b;padding:5px}
 #cards .pic{height:46px;background:#17110f;display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:4px}
 #cards .pic img{max-width:100%;max-height:46px;object-fit:contain}

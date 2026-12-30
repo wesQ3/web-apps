@@ -89,6 +89,26 @@ function cards() {
   const list = Object.values(items).filter(i => i.cat === tab && !i.hidden).sort((a, b) => a.rank - b.rank)
   set(el, list.map(i => { const lock = i.rank > sim.rank, p = priceOf(i); return `<button data-item="${i.id}" class="${lock ? 'locked' : p > sim.money ? 'poor' : ''}"><div class="pic"><img class="px" src="${i.id === 'corridor' ? icon('block') : thumb(i.id)}" alt=""></div><b>${i.name}</b><span>${lock ? `At ${RANKS[i.rank].name}` : i.id === 'corridor' ? 'Per tile' : money(p)}</span></button>` }).join(''))
 }
+// Mark which ways a list runs on past its edge, so the style sheet can fade it and show arrows.
+function edges() {
+  for (const el of [$('#cards'), $('#sheet'), $('#dialog')]) {
+    if (!el.offsetParent && !el.open) continue
+    const across = el.id === 'cards', at = across ? el.scrollLeft : el.scrollTop
+    const end = across ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight
+    el.classList.toggle('before', at > 2); el.classList.toggle('after', at < end - 2)
+  }
+}
+$('#shelf').addEventListener('click', e => {
+  const b = e.target.closest('[data-more]')
+  if (!b) return
+  e.stopPropagation(); sound('tap')
+  $('#cards').scrollBy({ left: b.dataset.more * $('#cards').clientWidth * .7, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })
+})
+// An ordinary mouse wheel only turns one way, so let it run along the row.
+$('#cards').addEventListener('wheel', e => {
+  if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+  e.preventDefault(); $('#cards').scrollLeft += e.deltaY * (e.deltaMode ? 32 : 1)
+}, { passive: false })
 function openTab(id) { cancel(); picked = null; view.focus = null; $('#sheet').hidden = true; tab = tab === id ? '' : id; $('#cards').scrollLeft = 0; refresh() }
 function refresh() { tabs(); cards(); placing(); inspect() }
 
@@ -483,6 +503,7 @@ function frame(now) {
   if (playing) drain()
   view.pad.bottom = playing ? dockHeight() : 0
   view.draw(sim, dt)
+  edges()
   tick += dt
   if (playing && tick > .25) { tick = 0; hud(); goals(); if (picked) inspect(); if (tool) placing(); else if (tab) cards(); if (now - saved > 15000) save() }
 }
