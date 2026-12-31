@@ -5,6 +5,8 @@ const WALK = 4.6          // tiles per second
 const CLIMB = 1.7         // seconds per flight of stairs
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const at = (x, y) => y * W + x
+export const VOWS = 1.6 * HOUR, FEAST = 2.6 * HOUR   // how long the parts of a wedding last
+const GATHER = 4 * HOUR, PATIENCE = 14 * HOUR        // wait this long for guests, and for the couple
 
 export function rng(seed) {
   let s = seed >>> 0 || 1
@@ -41,6 +43,7 @@ export class Sim {
     this.log = []
     this.events = []     // drained by the UI each frame
     this.artifacts = []
+    this.wedding = null  // { a, b, stage: 'waiting' | 'gather' | 'vows' | 'feast', room, t, guests }
     this.today = this.blankDay()
     this.yesterday = this.blankDay()
     this.missed = { food: 0, drink: 0, fun: 0, shop: 0, bed: 0 }
@@ -460,6 +463,7 @@ export class Sim {
   }
   remove(d) {
     d.gone = true
+    this.part(d)
     const h = this.rooms.get(d.home), j = this.rooms.get(d.job), t = this.rooms.get(d.dest)
     if (h) h.tenants = h.tenants.filter(i => i !== d.id)
     if (j) j.staff = j.staff.filter(i => i !== d.id)
@@ -468,9 +472,9 @@ export class Sim {
     if (s) for (const y in s.q) for (const k of ['up', 'down']) s.q[y][k] = s.q[y][k].filter(o => o !== d)
   }
   // Send a dwarf to a room (or, with no room, back out of the gate).
-  go(d, room, hours, why) {
+  go(d, room, hours, why, spot) {
     this.release(d)
-    const x = room ? room.x + .8 + this.rand() * (room.w - 1.6) : GATE + 1 + this.rand() * 4
+    const x = spot !== undefined ? spot : room ? room.x + .8 + this.rand() * (room.w - 1.6) : GATE + 1 + this.rand() * 4
     const plan = this.plan(d, x, room ? room.y : 0)
     if (!plan) return false
     d.plan = plan; d.leg = 0; d.st = 'walk'; d.why = why; d.hours = hours; d.lost = false; d.waited = 0; d.flights = 0
@@ -534,7 +538,7 @@ export class Sim {
     let best = null, score = -Infinity, any = false, full = false
     for (const r of this.rooms.values()) {
       const k = ROOMS[r.type]
-      if (k.need !== need || !this.open(r)) continue
+      if (k.need !== need || !this.open(r) || this.wedding?.room === r.id) continue
       any = true
       if (r.inside + r.coming >= k.cap) { full = true; continue }
       const c = this.cost(d, r.x + r.w / 2, r.y)
@@ -584,7 +588,7 @@ export class Sim {
     d.until = this.t + d.hours * HOUR
     if (d.waited > 14) this.think(d, d.waited > 30 ? 'was furious after an endless wait for a lift' : 'was annoyed waiting for a lift', d.waited > 30 ? -6 : -2)
     if (d.flights > 4) { this.think(d, 'has sore legs from all the stairs', -2); d.stress = clamp(d.stress + 6, 0, 100) }
-    if (d.why === 'sleep' || d.why === 'work' || d.why === 'rest') return
+    if (d.why === 'sleep' || d.why === 'work' || d.why === 'rest' || d.why === 'wedding') return
     // A paying visit.
     r.visits++
     d.lastFun = d.why === 'fun' ? r.id : d.lastFun
@@ -609,6 +613,7 @@ export class Sim {
       d.food = Math.max(0, d.food - h * (asleep ? 1.5 : 4)); d.drink = Math.max(0, d.drink - h * (asleep ? 1.5 : 5)); d.fun = Math.max(0, d.fun - h * 2.6); d.shop = Math.max(0, d.shop - h * 1.6)
       d.stress = Math.max(0, d.stress - h * (asleep ? 4 : 1) * (this.care ? 1.8 : 1))
     }
+    if (d.rsvp && (d.st === 'idle' || d.why !== 'wedding' && (d.st === 'in' || d.st === 'walk'))) return this.attend(d)
     if (d.st === 'idle') {
       if (d.lost) { d.lost = false; const r = this.rooms.get(d.dest); if (r && this.go(d, r, d.hours, d.why)) return }
       if (this.t >= d.until) this.decide(d)
@@ -741,6 +746,7 @@ export class Sim {
     for (const d of this.dwarves) { if (!d.gone) this.stepDwarf(d, dt); if (d.gone) gone = true }
     if (gone) this.dwarves = this.dwarves.filter(d => !d.gone)
     for (const r of this.rooms.values()) this.stepRoom(r, dt)
+    if (this.wedding?.room) this.stepWedding()
     if (Math.floor(before * 4) !== Math.floor(this.hour * 4)) this.quarter()
     if (Math.floor(before) !== Math.floor(this.hour)) this.hourly(Math.floor(this.hour))
   }
@@ -781,6 +787,7 @@ export class Sim {
       goal += d.food < 20 ? -12 : 4
       goal += d.drink < 20 ? -14 : 5
       goal -= d.stress * .55
+      if (d.wed && h?.tenants.includes(d.mate)) goal += 6
       if (h) goal -= h.loud * 7 - (h.rent === 0 ? 8 : h.rent === 2 ? -10 : 0)
       if (!d.job && !d.child && h?.type !== 'noble') goal -= 5
       goal += Math.min(10, this.artifacts.length * 2)
@@ -819,9 +826,10 @@ export class Sim {
     if (h >= 7 && h <= 17) this.visitors(h)
     if (h === 9) this.caravan()
     for (const r of this.rooms.values()) if (r.dirty) this.clean(r)
-    for (const d of this.dwarves) if (d.kind === 'res' && this.rand() < .25) this.temper(d)
+    for (const d of this.dwarves) if (d.kind === 'res' && !d.rsvp && this.rand() < .25) this.temper(d)
     if (this.day > 1) this.trouble(h)
     if (h === 12) this.checkVip()
+    if (h === 10 && this.day - (this.flags.wedDay ?? 0) >= 3 && this.rand() < .3) this.court()
     this.measure()
     this.checkRank()
   }
@@ -835,6 +843,7 @@ export class Sim {
     if (r.dirty > 40 && !r.vermin) { r.vermin = true; this.say('Rats have moved into an inn room! Build a Chamber Crew.', 'bad', r.x, r.y) }
   }
   midnight() {
+    this.reunite()
     for (const r of this.rooms.values()) {
       const k = ROOMS[r.type]
       if (k.beds) { const n = r.tenants.length; if (n) this.earn(Math.round(n * k.rent * [.7, 1, 1.35][r.rent]), 'rent') }
@@ -919,7 +928,7 @@ export class Sim {
       const h = this.rooms.get(d.home), j = this.rooms.get(d.job)
       if (h) h.tenants = h.tenants.filter(i => i !== d.id)
       if (j) j.staff = j.staff.filter(i => i !== d.id)
-      d.home = d.job = 0; d.kind = 'leaving'; this.release(d)
+      d.home = d.job = 0; d.kind = 'leaving'; this.release(d); this.part(d)
       if (d.st === 'in') { d.st = 'idle'; d.until = 0 }
       this.left ||= {}
       this.left[why] = (this.left[why] || 0) + 1
@@ -952,14 +961,14 @@ export class Sim {
   // ---------- trouble ----------
   militia() { let n = 0; for (const r of this.rooms.values()) if (r.type === 'barracks' && r.build <= 0) n += r.staff.length; return n }
   trouble(h) {
-    if (this.ask) return
+    if (this.ask || this.wedding?.room) return   // nobody dares interrupt a wedding
     const r = this.rand, roll = r()
     this.quiet = (this.quiet ?? 20) - 1
     if (this.quiet > 0) return
     const chance = .06 + this.rank * .01
     if (roll > chance) return
     this.quiet = 18
-    const kinds = ['mood', 'mood', 'party', 'thief']
+    const kinds = ['mood', 'mood', 'love', 'thief']
     if (this.rank >= 2) kinds.push('fire', 'siege', 'cat')
     if (this.rank >= 3) kinds.push('siege')
     if (this.stats.deepest >= 30) kinds.push('beast', 'beast')
@@ -982,9 +991,8 @@ export class Sim {
       this.earn(value, 'other', room.x + 2, room.y); d.mood = 100; d.moody = 0
       this.say(`${d.name} was struck by a strange mood and created ${title}, a ${stuff} ${thing}! It menaces with spikes and depicts ${image}.`, 'good', room.x + 1, room.y)
       this.emit('artifact', { x: room.x + 2, y: room.y })
-    } else if (kind === 'party') {
-      for (const d of this.dwarves) if (d.kind === 'res') this.think(d, 'danced at a wedding', 6)
-      if (this.pop > 5) { this.say(`${this.pick(this.dwarves).name} got married. Everyone attended, invited or not.`, 'good'); this.emit('party') }
+    } else if (kind === 'love') {
+      this.court()
     } else if (kind === 'cat') {
       if (!this.pop) return
       const d = this.pick(this.dwarves.filter(o => o.kind === 'res')); this.flags.cats = (this.flags.cats || 0) + 1
@@ -1047,6 +1055,146 @@ export class Sim {
     if (r.fire > quench) { r.fire = 0; r.broken = 1; this.say(`The fire is out. The ${ROOMS[r.type].name} on level ${r.y} needs repairs.`, 'info', r.x + 1, r.y); this.runPower() }
   }
 
+  // ---------- weddings ----------
+  person(id) { return id ? this.dwarves.find(d => d.id === id && d.kind === 'res') : undefined }
+  isNoble(d) { return this.rooms.get(d.home)?.type === 'noble' }
+  // Two grown, single residents fall for each other. The wedding then waits until the player names the hour.
+  court() {
+    if (this.wedding) return false
+    const free = this.dwarves.filter(d => d.kind === 'res' && !d.child && !d.mate && !d.moody && this.rooms.has(d.home))
+    if (free.length < 2) return false
+    const a = this.pick(free)
+    const others = free.filter(d => d !== a && this.isNoble(d) === this.isNoble(a))
+    if (!others.length) return false
+    // Workmates and neighbours meet more often than strangers do.
+    const near = others.filter(d => d.home === a.home || d.job && d.job === a.job)
+    const b = this.pick(near.length && this.rand() < .7 ? near : others)
+    a.mate = b.id; b.mate = a.id; a.wed = b.wed = false
+    this.wedding = { a: a.id, b: b.id, stage: 'waiting' }
+    this.flags.wedDay = this.day
+    this.think(a, `fell in love with ${b.name}`, 10); this.think(b, `fell in love with ${a.name}`, 10)
+    this.say(`${a.name} and ${b.name} are in love and wish to marry! Hold the wedding whenever it suits you.`, 'good', a.x, a.y)
+    this.emit('love')
+    return true
+  }
+  canHost(r) { return !!r && (r.type === 'hall' || r.type === 'wonder') && r.build <= 0 && !r.broken && !(r.fire > 0) && !r.cut }
+  venues() { return [...this.rooms.values()].filter(r => this.canHost(r)) }
+  // Whoever is awake, off duty and closest comes along.
+  guestsFor(r) {
+    const w = this.wedding, a = this.person(w?.a), b = this.person(w?.b)
+    if (!a || !b) return []
+    const close = d => d.home && (d.home === a.home || d.home === b.home) || d.job && (d.job === a.job || d.job === b.job)
+    return this.dwarves.filter(d => d.kind === 'res' && d !== a && d !== b && !d.moody && !this.sleeping(d) && !(d.job && !d.child && this.working(d)))
+      .map(d => ({ d, c: this.cost(d, r.x + r.w / 2, r.y) - (close(d) ? 12 : 0) })).filter(o => o.c < 45)
+      .sort((p, q) => p.c - q.c).slice(0, r.type === 'hall' ? 14 : 10).map(o => o.d)
+  }
+  startWedding(id) {
+    const w = this.wedding, r = this.rooms.get(id), a = this.person(w?.a), b = this.person(w?.b)
+    if (!a || !b || w.stage !== 'waiting') return { ok: false, why: 'Nobody is waiting to marry' }
+    if (!this.canHost(r)) return { ok: false, why: 'That place cannot hold a wedding now' }
+    const mid = r.x + r.w / 2, guests = this.guestsFor(r)
+    Object.assign(w, { stage: 'gather', room: r.id, t: this.t, begun: this.t, here: 0, guests: guests.map(d => d.id) })
+    a.spot = mid - .75; b.spot = mid + .75
+    // Guests line both sides of the aisle.
+    const room = r.w / 2 - 2.4, rows = Math.max(1, Math.ceil(guests.length / 2) - 1)
+    guests.forEach((d, i) => { const far = 1.8 + (i >> 1) / rows * room; d.spot = mid + (i % 2 ? far : -far) })
+    for (const d of [a, b, ...guests]) d.rsvp = true
+    this.clearHall(r)
+    this.say(`Wedding bells! ${a.name} and ${b.name} are off to the ${r.type === 'wonder' ? WONDERS[r.kind].name : ROOMS.hall.name}.`, 'good', mid, r.y)
+    return { ok: true, room: r }
+  }
+  // Anyone who is only passing the time there makes way.
+  clearHall(r) { for (const d of this.dwarves) if (d.dest === r.id && !d.rsvp) { d.hours = .1; if (d.st === 'in') d.until = this.t } }
+  // Loiterers with nowhere to be step out into the tunnel.
+  stepAside(r) {
+    const outs = [r.x - .7, r.x + r.w + .7].filter(x => x > 0 && x < W && this.dug[at(Math.floor(x), r.y)])
+    if (!outs.length) return
+    for (const d of this.dwarves) if (d.st === 'idle' && !d.rsvp && d.y === r.y && d.x > r.x && d.x < r.x + r.w) {
+      const x = outs.reduce((p, q) => Math.abs(q - d.x) < Math.abs(p - d.x) ? q : p)
+      d.plan = [{ k: 'walk', x: x + (x < r.x ? -1 : 1) * this.rand() * .2 }]; d.leg = 0; d.st = 'walk'; d.why = ''
+    }
+  }
+  attend(d) {
+    const w = this.wedding, r = this.rooms.get(w?.room)
+    if (r && this.go(d, r, 1e4, 'wedding', d.spot)) return
+    d.rsvp = false; d.why = ''; d.st = 'idle'; d.until = this.t
+    if (r && (d.id === w.a || d.id === w.b)) this.endWedding(`${d.name} could not reach the wedding`)
+    else if (w?.guests) w.guests = w.guests.filter(i => i !== d.id)
+  }
+  stepWedding() {
+    const w = this.wedding, r = this.rooms.get(w.room), a = this.person(w.a), b = this.person(w.b)
+    if (!a || !b) return this.endWedding()
+    if (!this.canHost(r)) return this.endWedding('The hall is no longer fit for a wedding')
+    this.stepAside(r)
+    const here = d => d?.st === 'in' && d.why === 'wedding', spent = this.t - w.t
+    if (w.stage === 'gather') {
+      w.here = w.guests.filter(i => here(this.person(i))).length
+      if (here(a) && here(b) && (w.here === w.guests.length || spent > GATHER)) { w.stage = 'vows'; w.t = this.t; this.clearHall(r); this.emit('vows', { x: r.x + r.w / 2, y: r.y }) }
+      else if (spent > PATIENCE) this.endWedding('The couple were stuck on the way')
+    } else if (w.stage === 'vows' && spent >= VOWS) {
+      w.stage = 'feast'; w.t = this.t
+      this.marry(a, b)
+      this.emit('wed', { x: r.x + r.w / 2, y: r.y })
+    } else if (w.stage === 'feast' && spent >= FEAST) this.endWedding()
+  }
+  marry(a, b) {
+    a.mate = b.id; b.mate = a.id; a.wed = b.wed = true
+    for (const [d, o] of [[a, b], [b, a]]) { this.think(d, `got married to ${o.name}`, 30); d.stress = 0; d.fun = d.food = d.drink = 100 }
+    const home = this.settle(a, b)
+    this.say(`${a.name} and ${b.name} are married! ${home ? `They will share ${home.type === 'dorm' ? 'a corner of the' : 'the'} ${ROOMS[home.type].name} on level ${home.y}.` : 'They are still looking for a home to share.'}`, 'good', a.x, a.y)
+  }
+  // Everyone goes back to their day. A wedding cut short before the vows are done can be held again.
+  endWedding(why) {
+    const w = this.wedding, done = w.stage === 'feast', a = this.person(w.a), b = this.person(w.b), guests = new Set(w.guests)
+    for (const d of this.dwarves) {
+      if (done && d.kind === 'res' && d !== a && d !== b) {
+        if (guests.has(d.id) && d.st === 'in' && d.why === 'wedding') { this.think(d, 'danced at a wedding', 9); d.fun = 100; d.drink = clamp(d.drink + 40, 0, 100); d.food = clamp(d.food + 40, 0, 100) }
+        else this.think(d, 'heard wedding bells', 2)
+      }
+      if (!d.rsvp) continue
+      d.rsvp = false
+      if (d.why !== 'wedding') continue
+      if (d.st === 'in' || d.st === 'walk' || d.st === 'idle') { this.release(d); d.st = 'idle'; d.until = this.t; d.why = '' }
+      else { d.why = 'rest'; d.hours = .1 }   // still on the stairs or a lift: look in, then go home
+    }
+    if (done || !a || !b) this.wedding = null
+    else { this.wedding = { a: a.id, b: b.id, stage: 'waiting' }; this.say(`${why}. ${a.name} and ${b.name} will wait for another day.`, 'bad', a.x, a.y) }
+  }
+  // Somebody left for good. Their partner stays behind.
+  part(d) {
+    const o = this.person(d.mate)
+    if (o && o.mate === d.id) { this.think(o, `had their heart broken when ${d.name} left`, -15); o.mate = 0; o.wed = false }
+    const w = this.wedding
+    d.mate = 0; d.wed = false
+    if (w && (w.a === d.id || w.b === d.id)) { if (w.room) this.endWedding(); else this.wedding = null; if (o) this.say(`${d.name} is gone. There will be no wedding with ${o.name}.`, 'bad') }
+  }
+  // Find a married couple one home: free beds first, the nicest on offer, or else trade places with a room-mate.
+  settle(a, b) {
+    const ha = this.rooms.get(a.home), hb = this.rooms.get(b.home)
+    if (ha && ha === hb) return ha
+    const noble = this.isNoble(a) || this.isNoble(b)
+    const need = r => 2 - (r === ha) - (r === hb)
+    const fit = [...this.rooms.values()].filter(r => ROOMS[r.type].beds >= 2 && (r.type === 'noble') === noble && r.build <= 0 && !r.broken && !r.cut)
+      .filter(r => ROOMS[r.type].beds - r.tenants.length >= need(r)).sort((p, q) => ROOMS[q.type].quality - ROOMS[p.type].quality || need(p) - need(q))[0]
+    if (fit) { this.house(a, fit); this.house(b, fit); return fit }
+    const trades = [[ha, a, hb, b], [hb, b, ha, a]].filter(([r, , o]) => r && o && !r.broken).sort((p, q) => ROOMS[q[0].type].quality - ROOMS[p[0].type].quality)
+    for (const [r, stays, other, moves] of trades) {
+      const mate = r.tenants.map(i => this.person(i)).find(d => d && d !== stays && !(d.wed && r.tenants.includes(d.mate)))
+      if (!mate) continue
+      this.house(moves, r); this.house(mate, other); this.think(mate, 'gave up a bed for some newlyweds', 0)
+      return r
+    }
+    return null
+  }
+  house(d, r) {
+    const old = this.rooms.get(d.home)
+    if (old === r) return
+    if (old) old.tenants = old.tenants.filter(i => i !== d.id)
+    d.home = r.id; r.tenants.push(d.id)
+  }
+  // Couples parted by demolition or a full house get another try every night.
+  reunite() { for (const d of this.dwarves) if (d.kind === 'res' && d.wed && d.id < d.mate) { const o = this.person(d.mate); if (o && (d.home || o.home) && d.home !== o.home) this.settle(d, o) } }
+
   // ---------- progress ----------
   measure() {
     for (const k in this.missed) this.missed[k] *= .9
@@ -1091,9 +1239,10 @@ export class Sim {
       v: 1, ...keep(this, ['name', 'seed', 't', 'money', 'rank', 'stock', 'nextId', 'artifacts', 'today', 'yesterday', 'demand', 'liaison', 'flags', 'stats', 'quiet', 'log']),
       dug: Array.from({ length: D + 1 }, (_, y) => { let s = ''; for (let x = 0; x < W; x++) s += this.dug[at(x, y)]; return s }),
       treasure: [...this.treasure],
+      wedding: this.wedding && this.wedding.stage !== 'feast' ? { a: this.wedding.a, b: this.wedding.b, stage: 'waiting' } : null,   // a ceremony in progress is held again
       rooms: [...this.rooms.values()].map(r => ({ ...r, staff: undefined, tenants: undefined, inside: 0, coming: 0 })),
       shafts: [...this.shafts.values()].map(s => ({ ...keep(s, ['id', 'kind', 'x', 'y0', 'y1', 'w', 'skip', 'park', 'spent', 'wait']), n: s.cars.length })),
-      dwarves: this.dwarves.filter(d => d.kind === 'res').map(d => ({ ...keep(d, ['id', 'name', 'spr', 'plain', 'home', 'job', 'shift', 'child', 'thoughts', 'pet']), n: [d.food, d.drink, d.fun, d.shop, d.mood, d.stress].map(Math.round) })),
+      dwarves: this.dwarves.filter(d => d.kind === 'res').map(d => ({ ...keep(d, ['id', 'name', 'spr', 'plain', 'home', 'job', 'shift', 'child', 'thoughts', 'pet', 'mate', 'wed']), n: [d.food, d.drink, d.fun, d.shop, d.mood, d.stress].map(Math.round) })),
     }
   }
   static load(o) {
@@ -1118,6 +1267,7 @@ export class Sim {
       if (j) j.staff.push(n.id); else n.job = 0
       n.until = s.t + s.rand() * HOUR
     }
+    if (s.person(o.wedding?.a) && s.person(o.wedding?.b)) s.wedding = o.wedding
     s.nextId = Math.max(o.nextId, s.nextId)
     s.events = []; s.log = o.log || []
     s.runPower()

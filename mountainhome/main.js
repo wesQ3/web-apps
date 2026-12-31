@@ -11,7 +11,7 @@ const money = n => `${n < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleStrin
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const items = Object.fromEntries([...Object.values(SHAFTS), CORRIDOR, ...Object.values(ROOMS)].map(i => [i.id, i]))
 
-let sim = new Sim({ seed: 20 }), view, speed = 1, tab = '', tool = null, picked = null, playing = false, last = 0, tick = 0, saved = 0
+let sim = new Sim({ seed: 20 }), view, speed = 1, resume = 0, tab = '', tool = null, picked = null, playing = false, last = 0, tick = 0, saved = 0
 
 // ---------- goals: the elder's running advice ----------
 const has = t => sim.count(t) > 0
@@ -57,12 +57,43 @@ function hud() {
   const pop = sim.pop, h = Math.floor(sim.hour), mood = sim.mood
   set($('#colony'), `<b>${esc(sim.name)}</b><span>${RANKS[sim.rank].name}, pop. ${pop}</span>`)
   set($('#money'), `<b class="${sim.money < 0 ? 'debt' : ''}">${money(sim.money)}</b><span>${MONTHS[sim.day % 12]}, yr ${1 + Math.floor(sim.day / 12)} · ${String(h).padStart(2, '0')}:${String(Math.floor(sim.hour * 6 % 6)).padEnd(2, '0')}</span>`)
+  weddingNews()
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', +b.dataset.speed === speed))
   const bar = (v, img) => { const p = Math.max(-50, Math.min(50, v / 2)); return `<div><u><s style="background:${v > 0 ? '#8cd46a' : '#e2704a'};height:${Math.abs(p).toFixed(0)}%;${p > 0 ? 'bottom:50%' : 'top:50%'}"></s></u><img class="px" src="${img}" alt=""></div>` }
   const pw = sim.power, spare = pw.demand || pw.supply ? (pw.demand - pw.supply) / Math.max(pw.demand, pw.supply) * 100 : 0
   set($('#demand'), bar(sim.demand.home, icon('bed')) + bar(sim.demand.trade, icon('mug')) + bar(sim.demand.fun, icon('statue')) + bar(sim.demand.earth, icon('shroom')) + bar(spare, icon('gear')) +
     `<div><u><s style="background:hsl(${Math.max(0, (mood - 20) * 2)},65%,55%);bottom:0;height:${mood.toFixed(0)}%"></s></u><img class="px" src="${face('peasant')}" alt=""></div>`)
 }
+// ---------- weddings ----------
+const venueName = r => r.type === 'wonder' ? WONDERS[r.kind].name : ROOMS[r.type].name
+const lovers = () => [sim.wedding?.a, sim.wedding?.b].map(i => sim.person(i))
+function weddingNews() {
+  const el = $('#wedding'), w = sim.wedding, [a, b] = lovers()
+  el.hidden = !a || !b
+  if (el.hidden) return
+  el.className = w.stage
+  const [head, text] = { waiting: ['A wedding is waiting', `${a.name} and ${b.name}. Tap to choose when and where.`], gather: ['Guests are gathering', `${w.here} of ${w.guests?.length} guests are in place.`], vows: ['Exchanging vows', `${a.name} and ${b.name}`], feast: ['Just married!', 'Everyone is dancing.'] }[w.stage]
+  set(el, `<img class="px" src="${icon('heart')}" alt=""><span><small>${head}</small>${esc(text)}</span>`)
+}
+function planWedding() {
+  const w = sim.wedding, [a, b] = lovers()
+  if (!a || !b) return
+  const place = sim.rooms.get(w.room)
+  if (place) { view.glide(place.x + place.w / 2, place.y); return }
+  const list = sim.venues().map(r => ({ r, n: sim.guestsFor(r).length })).sort((p, q) => q.n - p.n)
+  dialog(`<div class="couple"><img class="px" src="${face(a.spr)}" alt=""><img class="px" src="${icon('heart')}" alt=""><img class="px" src="${face(b.spr)}" alt=""></div>
+    <h2>A wedding to plan</h2><p><b>${esc(a.name)}</b> and <b>${esc(b.name)}</b> wish to marry. They will wait as long as you like.</p>
+    <p>Guests come from whoever is off duty and awake. No raiders, thieves or new fires will trouble you until it is over.</p>
+    ${list.length ? `<h3>Hold it now at</h3>${list.map(({ r, n }) => `<button class="btn venue" data-venue="${r.id}">${venueName(r)}<span>Level ${r.y}<br>${n} ${n === 1 ? 'guest' : 'guests'} free</span></button>`).join('')}` : `<h3>They need somewhere to marry</h3><p>Dig a Great Hall${sim.rank < ROOMS.hall.rank ? ` once you are a ${RANKS[ROOMS.hall.rank].name}` : ', from the Works tab'}, or open a Natural Wonder to visitors.</p>`}
+    <div class="acts"><button class="btn gold" data-close>Not yet</button></div>`)
+}
+function holdWedding(id) {
+  const q = sim.startWedding(id)
+  if (!q.ok) { toast(`${q.why}.`, 'bad'); return }
+  cancel(); select(null); sound('bells'); view.glide(q.room.x + q.room.w / 2, q.room.y); hud()
+}
+$('#wedding').onclick = () => { sound('tap'); planWedding() }
+
 function toast(text, tone = '', x, y) {
   const b = document.createElement('button')
   b.className = tone; b.textContent = text
@@ -234,11 +265,12 @@ function inspect() {
     if (!d) return gone()
     const job = sim.rooms.get(d.job), home = sim.rooms.get(d.home), to = sim.rooms.get(d.dest)
     const doing = d.st === 'wait' ? `Waiting for a lift (${Math.round((sim.t - d.since) / 7.5 * 60)} min)` : d.st === 'ride' ? 'Riding a lift' : d.st === 'in' ? { work: 'Working', sleep: 'Asleep', rest: 'Resting at home' }[d.why] || `At the ${ROOMS[to?.type]?.name || 'door'}` : to ? `Heading to the ${ROOMS[to.type].name}` : 'Wandering'
+    const mate = sim.person(d.mate)
     const who = d.kind === 'vis' ? 'Visitor' : d.kind === 'vip' ? 'Royal inspector' : d.child ? 'Child' : job ? `Works at the ${ROOMS[job.type].name}` : home?.type === 'noble' ? 'Noble' : 'Looking for work'
-    return set(el, `${close}<div class="top"><img class="px" src="${face(d.spr)}" alt="" style="width:40px"><div><h2>${esc(d.name)}</h2><p>${who}. ${doing}.</p></div></div>
+    return set(el, `${close}<div class="top"><img class="px" src="${face(d.spr)}" alt="" style="width:40px"><div><h2>${esc(d.name)}</h2><p>${who}. ${doing}.${mate ? ` ${d.wed ? 'Married' : 'Betrothed'} to ${esc(mate.name)}.` : ''}</p></div></div>
       <div class="facts">${d.kind === 'res' ? fact('Mood', Math.round(d.mood)) + fact('Food', Math.round(d.food)) + fact('Drink', Math.round(d.drink)) + fact('Fun', Math.round(d.fun)) : ''}${fact('Stress', Math.round(d.stress))}</div>
       ${d.thoughts.length ? `<p>Lately, they ${d.thoughts.slice(0, 3).map(t => esc(t.text)).join(', ')}.</p>` : ''}
-      <div class="acts">${d.kind === 'res' ? '<button class="btn small" data-do="name">Name</button>' : ''}<button class="btn small ${view.focus?.follow ? 'sel' : ''}" data-do="follow">Follow</button>${home ? `<button class="btn small" data-room="${home.id}">Home</button>` : ''}${job ? `<button class="btn small" data-room="${job.id}">Workplace</button>` : ''}</div>`)
+      <div class="acts">${d.kind === 'res' ? '<button class="btn small" data-do="name">Name</button>' : ''}<button class="btn small ${view.focus?.follow ? 'sel' : ''}" data-do="follow">Follow</button>${home ? `<button class="btn small" data-room="${home.id}">Home</button>` : ''}${job ? `<button class="btn small" data-room="${job.id}">Workplace</button>` : ''}${mate ? `<button class="btn small" data-dwarf="${mate.id}">${d.wed ? 'Spouse' : 'Sweetheart'}</button>` : ''}${mate && !d.wed && sim.wedding?.stage === 'waiting' ? '<button class="btn small gold" data-do="wedding">Plan the wedding</button>' : ''}</div>`)
   }
   const s = sim.shafts.get(picked.id)
   if (s) {
@@ -280,7 +312,7 @@ function inspect() {
     ${f.length ? `<div class="facts">${f.join('')}</div>` : ''}${v !== null ? bar(v) : ''}${peopleRow([...r.tenants, ...r.staff])}
     ${r.play ? `<p style="margin-top:8px">Now showing: <b style="color:var(--text)">${esc(r.play.title)}</b>. ${sim.freshness(r) > .9 ? 'The crowds love it.' : sim.freshness(r) > .55 ? 'Audiences are thinning.' : 'Everyone has seen it.'}</p><div class="acts"><button class="btn small gold" data-do="play" ${sim.money < 900 ? 'disabled' : ''}>Commission a new play · ${money(900)}</button></div>` : ''}
     ${k.beds || k.guests || k.price ? `<div class="acts"><label>${k.beds ? 'Rent' : 'Prices'}</label>${['Low', 'Fair', 'High'].map((n, i) => `<button class="btn small ${r.rent === i ? 'sel' : ''}" data-rent="${i}">${n}</button>`).join('')}</div>` : ''}
-    <div class="acts">${r.broken ? `<button class="btn small gold" data-do="repair">Repair · ${money(sim.repairCost(r))}</button>` : ''}${r.type === 'wonder' ? '' : scrap(r)}</div>`)
+    <div class="acts">${r.broken ? `<button class="btn small gold" data-do="repair">Repair · ${money(sim.repairCost(r))}</button>` : ''}${sim.wedding?.stage === 'waiting' && sim.canHost(r) ? '<button class="btn small gold" data-do="wedding">Plan a wedding</button>' : ''}${r.type === 'wonder' ? '' : scrap(r)}</div>`)
 }
 
 // ---------- the ledger ----------
@@ -292,7 +324,7 @@ function ledger() {
     ${n ? `<h3>To become a ${n.name}</h3><ul><li class="${sim.pop >= n.pop ? 'done' : ''}">${n.pop} dwarves (now ${sim.pop})</li>${n.needs.map(([k, t]) => `<li class="${sim.needsMet(k) ? 'done' : ''}">${t[0].toUpperCase() + t.slice(1)}</li>`).join('')}</ul>` : '<h3>The monarch sits in your deepest hall. Dig on!</h3>'}
     <h3>Stockpiles</h3><table>${[['Food', st.food], ['Ale', st.ale], ['Stone', st.stone], ['Gems', st.gems], ['Crafts', st.goods]].map(([a, b]) => `<tr><td>${a}<td>${Math.floor(b)}`).join('')}</table>
     <h3>Yesterday's books</h3><table>${[['Rent', y.rent], ['Inn rooms', y.inn], ['Food, drink and market', y.trade], ['Leisure', y.fun], ['Crafts sold to caravans', y.export], ['Imported supplies', y.imports], ['Wages and upkeep', y.upkeep], ...(y.tithe ? [['The Crown\'s tithe', y.tithe]] : [])].map(([a, b]) => `<tr><td>${a}<td>${money(b)}`).join('')}<tr><td><b>Total</b><td><b class="${net < 0 ? 'badt' : 'good'}">${money(net)}</b></table>
-    <h3>People</h3><table><tr><td>Looking for work<td>${sim.idlers()}<tr><td>Open jobs<td>${sim.openJobs()}<tr><td>Empty beds<td>${sim.vacancies().length}<tr><td>Visitors yesterday<td>${y.visitors}<tr><td>Militia<td>${sim.militia()}<tr><td>Power used / made<td>${Math.round(sim.power.demand)} / ${Math.round(sim.power.supply)}</table>
+    <h3>People</h3><table><tr><td>Looking for work<td>${sim.idlers()}<tr><td>Open jobs<td>${sim.openJobs()}<tr><td>Empty beds<td>${sim.vacancies().length}<tr><td>Visitors yesterday<td>${y.visitors}<tr><td>Married couples<td>${sim.dwarves.filter(d => d.kind === 'res' && d.wed).length / 2}<tr><td>Militia<td>${sim.militia()}<tr><td>Power used / made<td>${Math.round(sim.power.demand)} / ${Math.round(sim.power.supply)}</table>
     ${sim.dwarves.some(d => d.pet) ? `<h3>Dwarves you named</h3><div class="people">${sim.dwarves.filter(d => d.pet).slice(0, 24).map(d => `<button data-find="${d.id}" aria-label="${esc(d.name)}"><img class="px" src="${face(d.spr)}" alt=""></button>`).join('')}</div>` : ''}
     ${sim.artifacts.length ? `<h3>Artifacts</h3>${sim.artifacts.slice(-6).reverse().map(a => `<p><b>${a.title}</b>, a ${a.stuff} ${a.thing} by ${a.by}, worth ${money(a.value)}.</p>`).join('')}` : ''}
     <h3>Chronicle</h3><div class="log">${sim.log.slice(0, 14).map(l => `<p><b>${MONTHS[l.day % 12]}, yr ${1 + Math.floor(l.day / 12)}</b> ${esc(l.text)}</p>`).join('') || '<p>Nothing yet.</p>'}</div>
@@ -311,6 +343,7 @@ $('#dialog').addEventListener('click', e => {
   if (!b) { if (e.target === d && !answer) d.close(); return }
   if (b.dataset.sound !== undefined) { setSound(!soundOn()); b.textContent = `Sound: ${soundOn() ? 'on' : 'off'}`; return sound('coin') }
   if (b.dataset.find) { d.close(); select({ dwarf: +b.dataset.find }); return }
+  if (b.dataset.venue) { d.close(); holdWedding(+b.dataset.venue); return }
   if (b.dataset.quit !== undefined) { save(); d.close(); return title() }
   if (b.dataset.fresh !== undefined) { d.close(); $('#resume').hidden = $('#fresh').hidden = true; $('#found').hidden = false; return }
   const f = answer; answer = null; d.close(); f?.(b.dataset.answer === 'yes')
@@ -329,6 +362,12 @@ function drain() {
     else if (e.type === 'treasure' || e.type === 'artifact') view.burst(e.x, e.y, ['#ffe27a', '#f0bd3c', '#6fe0f0'], 34)
     else if (e.type === 'smash') view.burst(e.x, e.y, ['#7a4a22', '#8d8883', '#b5402f'], 30)
     else if (e.type === 'wonder') { view.glide(e.x, e.y); view.burst(e.x, e.y, ['#6fe0c8', '#e4c8ff', '#fff'], 40) }
+    else if (e.type === 'love') sound('love')
+    else if (e.type === 'vows') {   // slow down for the moment itself, then carry on as before
+      sound('bells'); if (speed > 1) { resume = speed; speed = 1; hud() }
+      if (!tool && !picked) view.glide(e.x, e.y)
+    }
+    else if (e.type === 'wed') { sound('wed'); view.burst(e.x, e.y, ['#f0607c', '#ffe27a', '#fff3f5', '#7fd8c0'], 60, 1.2) }
     else if (e.type === 'sleigh') view.sleigh = 9
     else if (e.type === 'rank') {
       sound('rank'); refresh()
@@ -439,13 +478,14 @@ $('#dock').addEventListener('click', e => {
       let nick = o.name; $('#nick').oninput = e => nick = e.target.value
     },
     play() { const q = sim.newPlay(r); if (q.ok) sound('rank') },
+    wedding: planWedding,
     follow() { view.focus.follow = !view.focus.follow }, repair() { if (sim.repair(r).ok) sound('done') },
     'open-wonder'() { const w = picked.wonder, q = sim.build('wonder', w.x, w.y); if (q.ok) { select({ id: q.room.id }); sound('rank') } },
     scrap() { const el = $('#sheet'), o = s || r; if (el.dataset.sure === String(o.id)) { sim.demolish(o); sound('smash'); select(null) } else el.dataset.sure = String(o.id) },
   }[d.do]
   act?.(); refresh(); hud()
 })
-$('#speed').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { speed = +b.dataset.speed; sound('tap'); hud() } })
+$('#speed').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { resume = 0; speed = +b.dataset.speed; sound('tap'); hud() } })
 $('#colony').onclick = ledger
 $('#demand').onclick = explainDemand
 $('#goal').onclick = () => { const g = GOALS[sim.flags.goal || 0]; if (g?.tab && tab !== g.tab) openTab(g.tab); else if (!g?.tab) ledger() }
@@ -455,8 +495,8 @@ addEventListener('keydown', e => {
   if (move) { view.x += move[0]; view.y += move[1]; view.clamp() }
   else if (e.key === 'Escape') { if (tool) cancel(); else { picked = null; view.focus = null; tab = '' } refresh() }
   else if (e.key === 'Enter' && tool && e.target.tagName !== 'BUTTON') commit()
-  else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); speed = speed ? 0 : 1; hud() }
-  else if ('123'.includes(e.key)) { speed = [1, 3, 8][e.key - 1]; hud() }
+  else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); resume = 0; speed = speed ? 0 : 1; hud() }
+  else if ('123'.includes(e.key)) { resume = 0; speed = [1, 3, 8][e.key - 1]; hud() }
   else if (e.key === '+' || e.key === '=') view.zoomAt(view.zoom + 1, innerWidth / 2, innerHeight / 2)
   else if (e.key === '-') view.zoomAt(view.zoom - 1, innerWidth / 2, innerHeight / 2)
 })
@@ -475,7 +515,7 @@ function title() {
 }
 function begin(s) {
   cancel(); picked = null; tab = ''; view.focus = null
-  sim = s; playing = true; speed = 1; last = performance.now(); saved = last
+  sim = s; playing = true; speed = 1; resume = 0; last = performance.now(); saved = last
   document.body.className = ''
   view.chunks.clear()
   view.zoom = Math.max(2, Math.round(view.dpr * 1.35)); view.x = (GATE + 3) * 16; view.y = 90; view.clamp()
@@ -501,6 +541,7 @@ function frame(now) {
     while (left > 1e-4 && !sim.ask) { const s = Math.min(.05, left); sim.step(s); left -= s }
   }
   if (playing) drain()
+  if (resume && !sim.wedding?.room) { if (speed === 1) speed = resume; resume = 0; hud() }
   view.pad.bottom = playing ? dockHeight() : 0
   view.draw(sim, dt)
   edges()

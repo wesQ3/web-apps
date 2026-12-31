@@ -1,5 +1,6 @@
 // Draws the mountain. World units are art pixels: 16 per tile, 32 per level; the surface is level 0.
 import { W, D, GATE, ROOMS, SHAFTS, CRANK_REACH, stratumAt } from './data.js'
+import { VOWS } from './sim.js'
 import { TILE, LEVEL, FLOOR, GEMS, canvas, roomArt, isPicture, gearSpots, gearArt, propArt, drawDwarf, drawShaftCell, drawFlight, drawCar, drawWheel, drawSails, rockCell, tunnelCell } from './art.js'
 
 const CW = 8, CH = 4   // tiles and levels per cached chunk of rock
@@ -116,6 +117,8 @@ export class View {
     for (const s of sim.shafts.values()) if (see(s.x, s.y1, s.w, s.y1 - s.y0 + 1)) this.shaft(g, sim, s, t, T, B)
     this.folk(g, sim, t, L, T, R, B)
     this.cats(g, sim, t, see)
+    const party = sim.wedding && sim.rooms.get(sim.wedding.room)
+    if (party && see(party.x, party.y, party.w, 1)) this.weddingFront(g, sim, party, t)
     if (T < 0) { this.weather(g, sim, t, z); g.setTransform(z, 0, 0, z, ox, oy) }
     for (const s of sim.shafts.values()) if (s.cars.length && see(s.x, s.y1, s.w, s.y1 - s.y0 + 1)) for (const c of s.cars) drawCar(g, s.kind, s.x * TILE, Math.round(c.y * LEVEL * z) / z, true)
     if (this.lens) this.drawLens(g, sim, see)
@@ -264,6 +267,7 @@ export class View {
       case 'throne': if (sim.rank === 6) drawDwarf(g, 'monarch', X + 88, Y + 35, false); break
       case 'gemmine': case 'quarry': case 'adamant': if (busy && t * 1.4 % 1 < .25) for (let i = 0; i < 4; i++) px(14 + hash(i, t * 6 | 0) % 24, 10 + hash(i, t * 4 | 0) % 12, 1, 1, '#f3e9c0'); break
     }
+    if (sim.wedding?.room === r.id) this.weddingBack(g, sim, r, t)
     if (k.beds || k.guests) if (sleepers || night && r.tenants?.length) { g.fillStyle = '#0a0a2080'; g.fillRect(X, Y, w, h - 4) }
     if (sleepers) { g.fillStyle = '#e8ecff'; for (let i = 0; i < Math.min(3, sleepers); i++) { const f = (t * .35 + i * .37 + r.id * .1) % 1; this.zed(g, X + 10 + i * 18 + f * 5, Y + 18 - f * 13, f < .5) } }
     if (r.dirty) for (let i = 0; i < 5; i++) px(5 + i * 8, 25 + i % 2, 3, 1, '#4d4a28')
@@ -271,6 +275,59 @@ export class View {
     if (r.broken) { g.fillStyle = '#1008069a'; g.fillRect(X, Y, w, h - 4); for (let i = 0; i < 8; i++) px(4 + hash(i, r.id) % (w - 10), h - 7 - i % 3 * 2, 6, 3, i % 2 ? '#5d4a3a' : '#3a302a') }
     if (r.fire > 0) for (let i = 0; i < w / 7; i++) { const f = 8 + (hash(i, t * 8 | 0) % 14); px(i * 7 + 1, h - 4 - f, 6, f, '#d6451f'); px(i * 7 + 2, h - 4 - f * .7, 4, f * .7, '#f58a2a'); px(i * 7 + 3, h - 4 - f * .4, 2, f * .4, '#ffe27a') }
   }
+  // ---------- a wedding ----------
+  // Bunting, flowers and candles, put up from the middle outwards while the guests arrive.
+  weddingBack(g, sim, r, t) {
+    const X = r.x * TILE, Y = r.y * LEVEL, w = r.w * TILE, mid = w / 2, o = sim.wedding, up = Math.min(1, (sim.t - o.begun) / 6)
+    const px = (a, b, ww, hh, c) => { g.fillStyle = c; g.fillRect(X + Math.round(a), Y + Math.round(b), ww, hh) }
+    const shown = a => Math.abs(a - mid) <= up * mid
+    g.fillStyle = `rgba(255,190,110,${(.1 + Math.sin(t * 2.3) * .025) * up})`; g.fillRect(X + 2, Y + 2, w - 4, 26)
+    // A pale carpet strewn with petals.
+    px(mid - (mid - 3) * up, 28, Math.round((w - 6) * up), 3, '#f3dfe2')
+    for (let a = 5; a < w - 5; a += 4) if (shown(a)) px(a + hash(a, 3) % 3, 28 + hash(a, 5) % 3, 1, 1, ['#f0607c', '#f4a8b8', '#fff'][hash(a, 7) % 3])
+    // Bunting in swags of two tiles.
+    const flags = ['#f0607c', '#fff3d2', '#f0bd3c', '#7fc7b0']
+    for (let a = 2; a < w - 2; a++) {
+      if (!shown(a)) continue
+      const f = a % 32 / 32, y = 3 + Math.sin(f * Math.PI) * 5
+      px(a, y, 1, 1, '#f1e6cc')
+      if (a % 6 === 2) { const s = Math.sin(t * 2 + a * .3) > .5 ? 1 : 0, c = flags[(a / 6 | 0) % 4]; px(a - 1, y + 1, 4, 2, c); px(a + s * .6, y + 3, 2, 1, c); px(a + s, y + 4, 1, 1, c) }
+    }
+    // Candle stands at both ends.
+    if (up > .8) for (const a of [5, w - 8]) { px(a - 1, 14, 5, 14, '#241d1c'); px(a, 15, 3, 13, '#b98a2a'); px(a, 11, 3, 4, '#fff6dd'); px(a + (Math.sin(t * 11 + a) > 0 ? 1 : 0), 7, 2, 4, '#f58a2a'); px(a + 1, 8, 1, 2, '#ffe27a') }
+    if (up < .4) return
+    g.drawImage(propArt('arch'), X + mid - 25, Y + 1)
+    if (o.stage === 'feast') g.drawImage(propArt('cake'), X + mid - 10, Y + 10)
+    else {   // the priest stands on a small dais
+      px(mid - 10, 22, 20, 7, '#241d1c'); px(mid - 9, 23, 18, 5, '#a5a29d'); px(mid - 9, 23, 18, 1, '#c4c0ba')
+      drawDwarf(g, 'priest', X + mid - 8, Y + 7, o.stage === 'vows' && t % 4 < 2)
+    }
+  }
+  weddingFront(g, sim, r, t) {
+    const o = sim.wedding, a = sim.person(o.a), b = sim.person(o.b)
+    if (o.stage === 'gather' || !a || !b) return
+    const z = this.zoom, X = r.x * TILE, Y = r.y * LEVEL, w = r.w * TILE, mid = X + w / 2, feast = o.stage === 'feast', f = Math.min(1, (sim.t - o.t) / VOWS)
+    const px = (x, y, ww, hh, c) => { g.fillStyle = c; g.fillRect(Math.round(x * z) / z, Math.round(y * z) / z, ww, hh) }
+    // They step together as the vows end, then dance rings around each other.
+    const turn = t * 2.2, gap = feast ? 15 : f < .7 ? 14 : 14 - Math.min(1, (f - .7) / .12) * 7
+    const pair = [[a, feast ? Math.cos(turn) : -1, feast ? Math.sin(turn) : 0, 0], [b, feast ? -Math.cos(turn) : 1, feast ? -Math.sin(turn) : .1, 2]].sort((p, q) => p[2] - q[2])
+    for (const [d, side, , hue] of pair) {
+      const x = Math.round((mid + side * gap - 8) * z) / z, y = Math.round((Y + FLOOR - 16 - (feast ? Math.abs(Math.sin(t * 7)) * 3 : 0)) * z) / z
+      drawDwarf(g, d.spr, x, y, side > 0)
+      px(x + 3, y, 10, 1, '#241d1c')
+      for (let i = 0; i < 4; i++) { px(x + 3 + i * 2.5, y - 2 + (i === 0 || i === 3 ? 1 : 0), 2, 2, ['#fff3f5', '#f4a8b8', '#ffe27a', '#f0607c'][(i + hue) % 4]) }
+    }
+    if (!feast && f > .82) { const s = Math.min(1, (f - .82) / .08), h = propArt('heart'); g.globalAlpha = s; g.drawImage(h, mid - 5.5, Y - 1 - s * 3 + Math.sin(t * 5)); g.globalAlpha = 1 }
+    // Petals drift down, and once they are wed the air fills with hearts and confetti.
+    const n = feast ? r.w * 5 : r.w * 2
+    for (let i = 0; i < n; i++) {
+      const v = 7 + hash(i, 1) % 8, y = (hash(i, 2) % 28 + t * v) % 28, x = (hash(i, 3) % w + Math.sin(t * 1.7 + i) * 3 + w) % w
+      px(X + Math.max(2, Math.min(w - 3, x)), Y + y, feast && i % 3 ? 1 : 2, 1, (feast ? ['#f0607c', '#ffe27a', '#7fd8c0', '#fff3f5', '#c9a0ff'] : ['#fff3f5', '#f4a8b8'])[i % (feast ? 5 : 2)])
+    }
+    if (feast) for (let i = 0; i < 5; i++) { const k = (t * .45 + i / 5) % 1; g.globalAlpha = 1 - k; this.heart(px, X + 14 + hash(i, 11) % (w - 28) + Math.sin(t * 2 + i) * 2, Y + 12 - k * 13, i % 2 ? '#f0607c' : '#ff9db0') }
+    g.globalAlpha = 1
+  }
+  heart(px, x, y, c) { px(x, y, 2, 2, c); px(x + 3, y, 2, 2, c); px(x, y + 1, 5, 1, c); px(x + 1, y + 2, 3, 1, c); px(x + 2, y + 3, 1, 1, c) }
   puff(px, t, x, y, c) { const f = t * .5 % 1; if (f < .85) px(x + Math.sin(t * 2) * 2, y - f * 9, f < .5 ? 3 : 2, 2, c) }
   zed(g, x, y, big) { x |= 0; y |= 0; const s = big ? 4 : 3; g.fillRect(x, y, s, 1); g.fillRect(x + s - 2, y + 1, 1, 1); if (big) g.fillRect(x + 1, y + 2, 1, 1); g.fillRect(x, y + s - 1, s, 1) }
   shaft(g, sim, s, t, T, B) {
@@ -303,7 +360,16 @@ export class View {
       let up = 0, spr = d.drunk > sim.t && d.kind === 'res' && !d.child ? 'drunk' : d.spr, left = d.dir < 0, tint = ''
       if (d.st === 'walk' || d.st === 'climb') up = Math.abs(Math.sin(t * 13 + d.id)) * 2
       else if (room) {
-        const k = ROOMS[room.type]
+        const k = ROOMS[room.type], o = sim.wedding
+        if (d.why === 'wedding' && o?.room === room.id) {
+          const mid = room.x + room.w / 2, main = d.id === o.a || d.id === o.b
+          if (main && o.stage !== 'gather') continue   // drawn with their flowers, in front of everyone
+          const dance = o.stage === 'feast'
+          left = dance ? (t * 1.6 + d.id * .37) % 2 < 1 : d.x > mid
+          up = dance ? Math.abs(Math.sin(t * 6.5 + d.id * 1.3)) * 4 : 0
+          drawDwarf(g, spr, Math.round((X + (dance ? Math.sin(t * 3 + d.id) * 1.5 : 0)) * z) / z, Math.round((Y - up) * z) / z, left)
+          continue
+        }
         left = hash(d.id, t / 3 + d.id * .1 | 0) % 2 > 0
         if (room.type === 'onsen' && d.why !== 'work') { drawDwarf(g, d.plain === 'peasant' ? 'fisher' : d.plain, Math.max(room.x * 16 + 20, Math.min((room.x + room.w) * 16 - 26, X)), Math.round((Y + 5 + Math.sin(t * 2 + d.id) * .7) * z) / z, left, '', 8); continue }
         if (d.why === 'work' && (k.make || k.hot)) up = Math.max(0, Math.sin(t * 7 + d.id)) * 1.5
@@ -311,6 +377,7 @@ export class View {
       if (d.st === 'wait') { const w = sim.t - d.since; tint = w > 25 ? 'red' : w > 11 ? 'pink' : ''; up = w > 25 ? Math.abs(Math.sin(t * 16 + d.id)) * 1.5 : 0 }
       drawDwarf(g, spr, Math.round(X * z) / z, Math.round((Y - up) * z) / z, left, tint)
       if (d.pet) { g.fillStyle = '#ffe27a'; g.fillRect(X + 7, Y - 4, 2, 2); g.fillRect(X + 5, Y - 6, 2, 2); g.fillRect(X + 9, Y - 6, 2, 2) }
+      if (d.mate && !d.wed) this.heart((x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h) }, Math.round(X + 5.5), Math.round(Y - 7 + Math.sin(t * 4)), '#ff7d95')
       if (d.kind === 'vip') { g.fillStyle = '#241d1c'; g.fillRect(X + 4, Y - 7, 8, 6); g.fillStyle = '#ffe27a'; g.fillRect(X + 5, Y - 6, 6, 2); g.fillRect(X + 7, Y - 6, 2, 4) }
     }
   }

@@ -65,5 +65,40 @@ const run = (s, secs) => { for (let t = 0; t < secs; t += 1 / 20) s.step(1 / 20)
   ok(b.name === 'Testhold' && b.pop === s.pop && b.pop > 0 && b.rooms.size === 1 && b.shafts.size === 1 && b.day === s.day, `save and load keep the colony (${b.pop} dwarves)`)
   run(b, DAY); ok(b.pop > 0 && Number.isFinite(b.money), 'a loaded colony keeps living')
 }
+{ // weddings
+  const town = () => {
+    const s = new Sim({ seed: 7 }); s.money = 1e6; s.rank = 4; s.trouble = () => {}; s.migrate = () => {}; s.temper = () => {}
+    s.buildShaft('lift', 30, 0, 9); s.build('hall', 34, 4); s.build('dorm', 24, 3); s.build('dorm', 18, 3); s.build('apt', 14, 3); run(s, 8)
+    const homes = [...s.rooms.values()].filter(r => ROOMS[r.type].beds)
+    for (const h of homes) for (let i = 0; i < ROOMS[h.type].beds; i++) { const d = s.spawn('res', 'peasant'); d.home = h.id; d.shift = 6; h.tenants.push(d.id) }
+    return s
+  }
+  const until = (s, f, max) => { for (let t = 0; t < max && !f(); t++) run(s, 1); return f() }
+  const whole = s => s.dwarves.every(d => d.kind !== 'res' || s.rooms.get(d.home)?.tenants.filter(i => i === d.id).length === 1) && [...s.rooms.values()].every(r => r.tenants.length <= (ROOMS[r.type].beds || 9) && r.inside >= 0 && r.coming >= 0)
+  let kids = 0, same = 0
+  for (let i = 0; i < 60; i++) { const s = town(); s.rand = (() => { let n = i * 7919 + 1; return () => (n = n * 48271 % 2147483647) / 2147483647 })(); s.dwarves.forEach((d, j) => d.child = j % 2 === 0); s.court(); const [a, b] = [s.person(s.wedding.a), s.person(s.wedding.b)]; if (a.child || b.child) kids++; if (a === b) same++ }
+  ok(!kids && !same, 'only grown dwarves marry, and never themselves')
+  { const s = town(); s.spawn('vis', 'trader'); for (const d of s.dwarves) if (d.kind === 'res') d.child = true; ok(!s.court() && !s.wedding, 'visitors and children never court') }
+  const s = town(); s.court()
+  const a = s.person(s.wedding.a), b = s.person(s.wedding.b), hall = s.venues()[0]
+  run(s, DAY); ok(s.wedding?.stage === 'waiting' && !a.wed && !s.court(), 'a wedding waits for the player, one at a time')
+  until(s, () => s.hour > 16 && s.hour < 17, DAY)
+  ok(s.startWedding(hall.id).ok && s.wedding.guests.length > 3, `guests are called (${s.wedding.guests.length})`)
+  const idler = s.spawn('res', 'peasant', hall.x + 4, hall.y); idler.until = s.t + DAY
+  ok(until(s, () => s.wedding?.stage === 'vows', 200), 'the couple reach the hall')
+  ok(idler.x < hall.x || idler.x > hall.x + hall.w || idler.y !== hall.y, 'loiterers clear the aisle'); s.remove(idler)
+  ok(until(s, () => s.wedding?.stage === 'feast', 60) && a.wed && b.wed && a.mate === b.id && b.mate === a.id, 'vows make a marriage')
+  ok(a.home === b.home && whole(s), 'newlyweds share a home, even when every bed is taken')
+  ok(until(s, () => !s.wedding, 60) && s.dwarves.every(d => !d.rsvp && d.why !== 'wedding') && hall.inside >= 0, 'everyone goes back to their day')
+  run(s, DAY * 2); ok(whole(s) && s.dwarves.every(d => d.st !== 'in' || d.until < s.t + DAY), 'nobody is left behind at the party')
+  const l = Sim.load(JSON.parse(JSON.stringify(s.save()))); ok(l.person(a.id).mate === b.id && l.person(a.id).wed && l.person(a.id).home === l.person(b.id).home, 'marriages are saved')
+  s.demolish(s.rooms.get(a.home)); s.build('apt', 8, 3); run(s, 8); b.home || s.house(b, [...s.rooms.values()].at(-1)); s.reunite(); ok(a.home && a.home === b.home, 'a couple who lose their home are housed together again')
+  s.part(a); ok(!b.mate && !b.wed, 'a partner who leaves frees the other')
+  { const s = town(); s.court(); const [a, b] = [s.person(s.wedding.a), s.person(s.wedding.b)], h = s.venues()[0]; s.startWedding(h.id); run(s, 3)
+    const l = Sim.load(JSON.parse(JSON.stringify(s.save()))); ok(l.wedding?.stage === 'waiting' && l.wedding.a === a.id, 'saving mid-ceremony keeps the wedding waiting')
+    s.demolish(h); run(s, 1); ok(s.wedding?.stage === 'waiting' && !a.rsvp && !a.wed, 'losing the hall postpones the wedding'); run(s, DAY); ok(whole(s) && s.dwarves.every(d => !d.rsvp), 'and nobody is stranded')
+    ok(!s.startWedding(h.id).ok, 'a demolished hall is refused')
+    const p = s.person(s.wedding.b); p.kind = 'leaving'; s.part(p); ok(!s.wedding && !a.mate, 'a sweetheart who leaves calls it off') }
+}
 out(bad ? `${bad} FAILED` : 'all passed')
 if (bad) { if (globalThis.process) process.exitCode = 1 }

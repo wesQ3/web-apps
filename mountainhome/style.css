@@ -31,6 +31,12 @@ i.pause{width:10px;height:11px;border:solid;border-width:0 3px}
 #demand s{position:absolute;left:1px;right:1px}
 #goal{background:#2a211de8;border:2px solid #120d0b;border-left:4px solid var(--gold);padding:5px 9px 6px;font-size:13px;line-height:1.3;max-width:270px}
 #goal small{display:block;color:var(--gold);font-size:11px;font-weight:700}
+#wedding{display:flex;align-items:center;gap:8px;margin-top:6px;background:#3a1f28f0;border:2px solid #120d0b;border-left:4px solid #f0607c;padding:5px 10px 6px 7px;font-size:13px;line-height:1.3;max-width:min(400px,100%)}
+#wedding img{width:22px;height:20px;flex:none}#wedding small{display:block;color:#ff9db0;font-size:11px;font-weight:700}
+#wedding.waiting img{animation:beat 1.3s infinite}
+@keyframes beat{0%,40%,100%{transform:none}20%{transform:scale(1.22)}}
+.couple{display:flex;align-items:center;justify-content:center;gap:12px;margin:2px 0 10px}.couple .px{width:64px;height:64px}.couple .px+.px{width:33px;height:30px}.couple .px+.px+.px{width:64px;height:64px;transform:scaleX(-1)}
+.btn.venue{display:flex;width:100%;height:auto;min-height:52px;padding:7px 12px;margin-top:8px;justify-content:space-between;text-align:left}.btn.venue span{font-weight:400;font-size:12.5px;text-align:right}
 #toasts{display:flex;flex-direction:column;gap:4px;margin-top:6px;align-items:flex-start}
 #toasts button{background:#1b1513e8;border-left:4px solid var(--dim);padding:6px 10px;font-size:13px;line-height:1.35;max-width:min(330px,82vw);animation:drop .25s ease-out}
 #toasts .good{border-color:var(--good)}#toasts .bad{border-color:var(--bad)}
@@ -112,6 +118,6 @@ dialog ul{margin:0;padding:0;list-style:none}dialog li{padding:4px 0 4px 24px;po
 dialog .log{font-size:13px;color:var(--dim)}dialog .log p{border-top:1px solid #3a2e28;padding-top:6px}dialog .log b{color:var(--text)}
 .good{color:var(--good)}.badt{color:var(--bad)}
 @media(max-width:374px){#speed button{width:27px}header{padding-inline:5px}#colony b,#money b{font-size:14px}}
-@media(min-width:721px){#dock{border:2px solid #120d0b;border-bottom:0}header{max-width:720px;margin:auto}#side,#toasts{max-width:720px;margin-inline:auto}}
+@media(min-width:721px){#dock{border:2px solid #120d0b;border-bottom:0}header{max-width:720px;margin:auto}#side,#news,#toasts{max-width:720px;margin-inline:auto}}
 @media(max-height:460px){#cards .pic{display:none}#cards b{height:auto;white-space:nowrap}#tabs button{height:42px;flex-direction:row;align-items:center;padding:0}#title>div{margin-bottom:0}#sheet{max-height:60vh}#toasts button:nth-child(n+2){display:none}}
-@media(prefers-reduced-motion:reduce){#toasts button{animation:none}}
+@media(prefers-reduced-motion:reduce){#toasts button,#wedding.waiting img{animation:none}}

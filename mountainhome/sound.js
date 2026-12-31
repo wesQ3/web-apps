@@ -26,6 +26,9 @@ const SOUNDS = {
   good: () => [523, 659, 784].forEach((f, i) => note(f, i * .08, .18, 'triangle', .07)),
   bad: () => { note(220, 0, .22, 'sawtooth', .04, 160); note(165, .18, .35, 'sawtooth', .04, 110) },
   smash: () => { crunch(0, .5, .5, 700); note(110, 0, .3, 'square', .04, 50) },
+  love: () => [659, 784, 988, 1319].forEach((f, i) => note(f, i * .11, .4, 'sine', .06)),
+  bells: () => [784, 659, 523, 392, 784, 659, 523, 392].forEach((f, i) => { note(f, i * .24, .9, 'sine', .07); note(f * 2.01, i * .24, .5, 'sine', .025) }),
+  wed: () => [[523, 0, .3], [659, .2, .3], [784, .4, .5], [659, .8, .2], [784, 1, .2], [1047, 1.2, .9]].forEach(([f, a, l]) => { note(f, a, l, 'triangle', .08); note(f / 2, a, l, 'triangle', .05) }),
   rank: () => [392, 523, 659, 784, 659, 1047].forEach((f, i) => note(f, i * .13, .32, 'triangle', .09)),
 }
 export function sound(name) {

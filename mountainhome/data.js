@@ -56,7 +56,7 @@ export const ROOMS = {
   sauna: { name: 'Sauna', cat: 'fun', w: 5, cost: 2600, rank: 2, jobs: 1, power: 4, cap: 10, need: 'fun', price: 16, joy: 75, relax: 25, text: 'Steams the stress out of a beard. Needs power.' },
   onsen: { name: 'Onsen', cat: 'fun', w: 8, cost: 7000, rank: 3, jobs: 2, power: 5, cap: 20, need: 'fun', price: 28, joy: 95, relax: 45, text: 'A hot spring bath under lantern light. Visitors travel for weeks to soak here.' },
   theater: { name: 'Theater', cat: 'fun', w: 8, h: 2, cost: 8000, rank: 3, jobs: 3, power: 3, cap: 32, need: 'fun', price: 24, joy: 90, noise: 1, text: 'Two levels tall. Fills up when a play is new, so commission fresh ones.' },
-  wonder: { name: 'Natural Wonder', cat: 'fun', w: 6, cost: 2500, rank: 1, cap: 24, need: 'fun', price: 12, joy: 100, hidden: 1, text: 'A marvel the mountain made. Open it to visitors.' },
+  wonder: { name: 'Natural Wonder', cat: 'fun', w: 6, cost: 2500, rank: 1, cap: 24, need: 'fun', price: 12, joy: 100, hidden: 1, text: 'A marvel the mountain made. Open it to visitors, and hold weddings in it.' },
 
   shroom: { name: 'Mushroom Farm', cat: 'earth', w: 6, cost: 700, rank: 1, jobs: 2, where: 'soil', make: ['food', 2], hours: 0.9, text: 'Plump helmets grow in the dark. Needs loam (levels 1–5) or cavern moss (27–31).' },
   cereal: { name: 'Cave Wheat Farm', cat: 'earth', w: 8, cost: 1000, rank: 1, jobs: 3, where: 'soil', make: ['food', 2], hours: 0.75, text: 'Pale wheat for bread, beer and cloth. Bigger harvests than mushrooms. Needs loam or cavern moss.' },
@@ -67,7 +67,7 @@ export const ROOMS = {
   windmill: { name: 'Windmill', cat: 'works', w: 3, cost: 1100, rank: 1, where: 'surface', gen: 12, text: 'Stands on the surface. Makes around 12 power, depending on the wind.' },
   wheel: { name: 'Water Wheel', cat: 'works', w: 4, cost: 2800, rank: 1, where: 'river', gen: 45, text: 'Steady power from the underground river. Find the river first.' },
   magma: { name: 'Magma Engine', cat: 'works', w: 5, cost: 14000, rank: 4, jobs: 2, where: 'magma', gen: 220, text: 'Vast power from the magma sea. Completely safe.' },
-  hall: { name: 'Great Hall', cat: 'works', w: 8, cost: 2000, rank: 2, cap: 30, need: 'fun', price: 0, joy: 30, text: 'A grand meeting place. Deep Lifts stop only at the surface and at Great Halls.' },
+  hall: { name: 'Great Hall', cat: 'works', w: 8, cost: 2000, rank: 2, cap: 30, need: 'fun', price: 0, joy: 30, text: 'A grand meeting place. Deep Lifts stop only at the surface and at Great Halls. Weddings can be held here.' },
   barracks: { name: 'Barracks', cat: 'works', w: 5, cost: 2500, rank: 2, jobs: 4, upkeep: 90, text: 'The militia fights fires, thieves and worse. Required to become a Village.' },
   cleaner: { name: 'Chamber Crew', cat: 'works', w: 3, cost: 900, rank: 2, jobs: 3, upkeep: 40, text: 'Scrubs inn rooms after checkout. Keeps the vermin away.' },
   hospital: { name: 'Hospital', cat: 'works', w: 6, cost: 6000, rank: 3, jobs: 3, upkeep: 150, text: 'Soap, sutures and a stern Chief Medical Dwarf. The whole colony sheds stress faster. Required to become a Town.' },
