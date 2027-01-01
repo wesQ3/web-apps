@@ -1,6 +1,6 @@
 // Bump the version with every release: a new cache is filled completely before it replaces the old one,
 // so the game never runs with a mixture of old and new files.
-const cacheName = 'drop-republic-v6'
+const cacheName = 'drop-republic-v7'
 const lands = ['ice', 'tundra', 'terran', 'ocean', 'jungle', 'desert', 'toxic', 'lava', 'barren'].map(k => `art/land-${k}.png`)
 const files = ['./', 'style.css', 'main.js', 'title.js', 'data.js', 'names.js', 'sim.js', 'ai.js', 'battle.js', 'campaign.js', 'news.js', 'facts.js', 'art.js', 'heads.js', 'view.js', 'stage.js', 'sound.js', 'pwa.js', 'manifest.webmanifest', 'icon.png', 'small.png', 'fonts/jersey-20.woff2', 'fonts/black-ops-one.woff2',
   'art/atlas.json', 'art/ships.png', 'art/troops.png', 'art/ui.png', 'art/faces.png', 'art/heads.json', 'art/title.png', 'art/logo.png', 'art/worlds.png', 'art/neb-sky.png', 'art/neb-ember.png', ...lands,

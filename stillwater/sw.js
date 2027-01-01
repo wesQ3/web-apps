@@ -1,4 +1,4 @@
-const cacheName='stillwater-v8'
+const cacheName='stillwater-v9'
 const page=new URL('index.html',self.registration.scope).href
 const assets=['manifest.webmanifest','icon.png','small.png'].map(file=>new URL(file,self.registration.scope).href)
 

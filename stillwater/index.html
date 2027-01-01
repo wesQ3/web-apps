@@ -422,7 +422,8 @@ function complete(){
 }
 function menu(){
  if(anim)return
- dialog.innerHTML='<h2>Stillwater</h2><small>Version 1.9</small><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><div id=extras><button id=backup>Back up</button><button id=restore>Load backup</button>'+(installable()?'<button id=install>Install</button>':'')+'</div><button class=primary>Back to game</button>'
+ dialog.innerHTML='<h2>Stillwater</h2><small>Version 1.10</small><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><div id=extras><button id=backup>Back up</button><button id=restore>Load backup</button>'+(installable()?'<button id=install>Install</button>':'')+(served?'<button id=update>Check for updates</button>':'')+'</div><button class=primary>Back to game</button>'
+ if(served)$('#update').onclick=()=>look(true)
  $('#backup').onclick=backup;$('#restore').onclick=restore;if($('#install'))$('#install').onclick=install
  for(let i=1;i<=120;i++){let el=document.createElement('button');el.textContent=i+(done.includes(i)?' ✓':'');if(i===level)el.className='primary';el.onclick=()=>start(i);$('#levels').append(el)}
  dialog.lastChild.onclick=()=>won(b)?complete():dialog.close();if(!dialog.open)dialog.showModal();$('#levels .primary').scrollIntoView({block:'nearest'})
@@ -466,6 +467,24 @@ async function backup(event){
  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;dialog.append(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(a.href),60000);button.textContent='Backed up'
 }
+// An installed copy on iPhone is resumed, not loaded, and has no reload button. So compare our release
+// with the live one whenever we come back into view. Progress is always saved, so reloading loses nothing.
+const release=9,served=location.protocol==='https:'&&'serviceWorker'in navigator // release must match cacheName in sw.js
+let looked=Date.now()
+async function look(asked){
+ const say=text=>{if(asked&&$('#update'))$('#update').textContent=text}
+ if(!served||!asked&&(document.hidden||Date.now()-looked<3e5))return
+ looked=Date.now();say('Checking…')
+ let live
+ try{live=+/stillwater-v(\d+)/.exec(await(await fetch('sw.js',{cache:'no-store'})).text())[1]}catch{if(!asked)looked=0;return say('No connection. Try again')}
+ if(live<=release)return say('This is the newest')
+ try{
+  if(!asked&&(sessionStorage.tried===String(live)||dialog.open&&!won(b)||anim||sealing))return
+  sessionStorage.tried=live
+ }catch{if(!asked)return}
+ save();location.reload()
+}
+if(served){document.addEventListener('visibilitychange',()=>look());for(const e of ['pageshow','focus','online'])addEventListener(e,()=>look());setInterval(look,6e5)}
 const isLevel=n=>Number.isInteger(n)&&n>0&&n<121
 const isBoard=v=>Array.isArray(v)&&v.length>2&&v.length<13&&v.every(a=>Array.isArray(a)&&a.length<5&&a.every(n=>Number.isInteger(n)&&n>=0&&n<8))
 function restore(){

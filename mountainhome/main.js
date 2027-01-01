@@ -6,6 +6,8 @@ import { loadDwarves, loadPictures, forgetThumbs, thumb, face, propArt } from '.
 import { sound, setSound, soundOn } from './sound.js'
 import * as pwa from './pwa.js'
 
+let later = false   // the player has put off an update until they next come back
+
 const $ = s => document.querySelector(s)
 const SAVE = 'mountainhome-save'
 const money = n => `${n < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('en-US')}☼`
@@ -95,13 +97,13 @@ function holdWedding(id) {
 }
 $('#wedding').onclick = () => { sound('tap'); planWedding() }
 
-function toast(text, tone = '', x, y, act) {
+function toast(text, tone = '', x, y) {
   const b = document.createElement('button')
   b.className = tone; b.textContent = text
-  b.onclick = () => { if (x !== undefined) view.glide(x, y); b.remove(); act?.() }
+  b.onclick = () => { if (x !== undefined) view.glide(x, y); b.remove() }
   $('#toasts').prepend(b)
   while ($('#toasts').children.length > 3) $('#toasts').lastChild.remove()
-  setTimeout(() => b.remove(), act ? 30000 : 4200 + text.length * 45)
+  setTimeout(() => b.remove(), 4200 + text.length * 45)
 }
 
 // ---------- building menu ----------
@@ -369,7 +371,7 @@ function ledger() {
     ${sim.dwarves.some(d => d.pet) ? `<h3>Dwarves you named</h3><div class="people">${sim.dwarves.filter(d => d.pet).slice(0, 24).map(d => `<button data-find="${d.id}" aria-label="${esc(d.name)}"><img class="px" src="${face(d.spr)}" alt=""></button>`).join('')}</div>` : ''}
     ${sim.artifacts.length ? `<h3>Artifacts</h3>${sim.artifacts.slice(-6).reverse().map(a => `<p><b>${a.title}</b>, a ${a.stuff} ${a.thing} by ${a.by}, worth ${money(a.value)}.</p>`).join('')}` : ''}
     <h3>Chronicle</h3><div class="log">${sim.log.slice(0, 14).map(l => `<p><b>${MONTHS[l.day % 12]}, yr ${1 + Math.floor(l.day / 12)}</b> ${esc(l.text)}</p>`).join('') || '<p>Nothing yet.</p>'}</div>
-    <div class="acts"><button class="btn small gold" data-close>Back to the mountain</button><button class="btn small" data-backup>Back up</button><button class="btn small" data-sound>Sound: ${soundOn() ? 'on' : 'off'}</button><button class="btn small" data-quit>Title screen</button></div>`)
+    <div class="acts"><button class="btn small gold" data-close>Back to the mountain</button><button class="btn small" data-backup>Back up</button><button class="btn small" data-sound>Sound: ${soundOn() ? 'on' : 'off'}</button>${pwa.served() ? `<button class="btn small ${pwa.ready() ? 'gold' : ''}" data-update>${pwa.label()}</button>` : ''}<button class="btn small" data-quit>Title screen</button></div>`)
 }
 function explainDemand() {
   const w = (v, a, b, c) => v > 25 ? a : v < -25 ? c : b, d = sim.demand
@@ -383,6 +385,7 @@ $('#dialog').addEventListener('click', e => {
   const b = e.target.closest('button'), d = $('#dialog')
   if (!b) { if (e.target === d && !answer) d.close(); return }
   if (b.dataset.backup !== undefined) return keepCopy(b)
+  if (b.dataset.update !== undefined) return renew()
   if (b.dataset.sound !== undefined) { setSound(!soundOn()); b.textContent = `Sound: ${soundOn() ? 'on' : 'off'}`; return sound('coin') }
   if (b.dataset.find) { d.close(); select({ dwarf: +b.dataset.find }); return }
   if (b.dataset.venue) { d.close(); holdWedding(+b.dataset.venue); return }
@@ -567,6 +570,7 @@ function title() {
   $('#found').hidden = !!s; $('#resume').hidden = $('#fresh').hidden = $('#backup').hidden = !s
   if (s) $('#resume').textContent = `Return to ${s.name}`
   view.zoom = Math.max(2, Math.round(view.dpr * 1.3)); view.x = (GATE + 3) * 16; view.y = 30; view.clamp()
+  updates()
 }
 function begin(s) {
   cancel(); picked = null; tab = ''; view.focus = null
@@ -642,7 +646,14 @@ async function start() {
 }
 start()
 
-pwa.serve(() => {
-  if (playing) toast('A new version is ready. Tap here to save and reload.', 'good', undefined, undefined, () => { save(); location.reload() })
-  else if (!$('#dialog').open) location.reload()
-})
+// ---------- updates ----------
+function updates() {
+  for (const b of document.querySelectorAll('[data-update]')) { b.hidden = !pwa.served(); if (b.textContent !== pwa.label()) b.textContent = pwa.label(); b.classList.toggle('gold', pwa.ready()) }
+  $('#newer').hidden = !pwa.ready() || later
+  if (pwa.ready() && !playing && !$('#dialog').open && !$('#found').contains(document.activeElement)) pwa.settle()
+}
+function renew() { if (playing) save(); pwa.press() }
+$('#extras').addEventListener('click', e => { if (e.target.closest('[data-update]')) renew() })
+$('#newer').addEventListener('click', e => { if (e.target.closest('[data-later]')) { later = true; updates() } else renew() })
+document.addEventListener('visibilitychange', () => { if (document.hidden) later = false })
+pwa.serve('mountainhome-v8', updates)

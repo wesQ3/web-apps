@@ -17,4 +17,8 @@ ok(!/[<>"`]/.test(evil.a + evil.b[0]) && Object.keys(evil).join() === 'a,b' && e
 for (const [dir, id] of [['../', 'mountainhome'], ['../../drop-republic/', 'drop-republic']]) {
   const files = read(dir + 'sw.js'); ok([...read(dir + 'main.js').matchAll(/from '\.\/(.+?)'/g)].every(([, f]) => files.includes(`'${f}'`)), `${id} keeps every module for offline play`)
 }
+for (const [dir, id, re] of [['../', 'mountainhome', /pwa\.serve\('(.+?)'/], ['../../drop-republic/', 'drop-republic', /pwa\.serve\('(.+?)'/], ['../../stillwater/', 'stillwater', /release=(\d+)/]]) {
+  const page = re.exec(read(dir + (id === 'stillwater' ? 'index.html' : 'main.js')))?.[1], live = /cacheName ?= ?'(.+?)'/.exec(read(dir + 'sw.js'))?.[1]
+  ok(live && (page === live || `${id}-v${page}` === live), `${id} knows its own version (${live})`)
+}
 if (bad) process.exitCode = 1

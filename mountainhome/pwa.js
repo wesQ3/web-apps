@@ -82,14 +82,68 @@ export async function restore(app) {
 }
 
 // ---------- updating ----------
-// Calls ready() when a new version has been fetched and will be used from the next load on.
-export function serve(ready) {
-  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return
-  const sw = navigator.serviceWorker, had = sw.controller
-  sw.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-    // An installed game can stay open for days, so look again whenever it comes back into view.
-    let last = Date.now()
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 36e5) { last = Date.now(); reg.update().catch(() => {}) } })
-  }).catch(() => {})
-  sw.addEventListener('controllerchange', () => { if (had) ready() })
+// An installed game on iPhone is resumed far more often than it is loaded, has no reload button, and is not
+// reliably told when its service worker changes. So the page compares its own version with the live one itself.
+let running = '', latest = '', state = '', stuck = false, told = () => {}, last = 0, looking = null
+const number = v => +(/\d+$/.exec(v)?.[0] || 0)
+const set = s => { state = s; told() }
+const pause = ms => new Promise(ok => setTimeout(ok, ms))
+const tried = v => { try { if (v) sessionStorage.setItem('update-tried', v); return sessionStorage.getItem('update-tried') === latest } catch { return true } }
+async function live() {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 15000)
+  try { const r = await fetch('sw.js', { cache: 'no-store', signal: c.signal }); return r.ok && /cacheName ?= ?'([^']+)'/.exec(await r.text())?.[1] || '' } catch { return '' } finally { clearTimeout(t) }
 }
+// Wait for the new files to be stored and in charge. Counted in turns, not by the clock, which runs on while we are asleep.
+async function fetched() {
+  const reg = await navigator.serviceWorker.getRegistration()
+  if (!reg) return false
+  await reg.update().catch(() => {})
+  for (let i = 0; i < 180; i++) {
+    if (!reg.installing && !reg.waiting && reg.active?.state === 'activated' && await caches.has(latest)) return true
+    if (i === 20 && !reg.installing && !reg.waiting) await reg.update().catch(() => {})
+    await pause(500)
+  }
+  return false
+}
+// Look for a new version, at most every five minutes unless the player asked.
+export function look(asked) {
+  if (!running || looking || state === 'ready' && !asked) return looking
+  if (!asked && Date.now() - last < 3e5) return null
+  last = Date.now()
+  return looking = (async () => {
+    if (asked) set('checking')
+    const v = await live()
+    if (!v) { if (asked) set('offline'); else last = 0 }
+    else if (number(v) <= number(running)) set('current')
+    else { latest = v; set('getting'); stuck = !await fetched().catch(() => false); set(stuck && !await live() ? 'offline' : 'ready') }
+  })().finally(() => { looking = null })
+}
+export const ready = () => state === 'ready'
+export const label = () => ({ checking: 'Checking…', getting: 'Downloading the update…', ready: 'Update now', current: `Version ${number(running)} is the newest`, offline: 'No connection. Try again' })[state] || `Version ${number(running)} · Check for updates`
+// Load the new version. If that has been tried and did not take, clear the stored files and fetch them afresh. Saves are kept elsewhere.
+export async function update() {
+  if ((stuck || tried()) && await live()) {
+    await (await navigator.serviceWorker.getRegistration())?.unregister()
+    const mine = running.replace(/\d+$/, '')
+    for (const k of await caches.keys()) if (k.startsWith(mine) && /^\d+$/.test(k.slice(mine.length))) await caches.delete(k)
+  }
+  tried(latest); location.reload()
+}
+// The same, for when nothing would be interrupted. Only once for each version, so it can never go round in circles.
+export function settle() { if (ready() && !stuck && !tried()) { tried(latest); location.reload() } }
+// What a button marked as the update button does.
+export const press = () => ready() ? update() : look(true)
+// `version` must match the cacheName in sw.js. changed() is called whenever label() or ready() may have changed.
+export function serve(version, changed) {
+  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return
+  running = version; told = changed
+  const sw = navigator.serviceWorker
+  sw.register('sw.js', { updateViaCache: 'none' }).catch(() => {}).then(() => look())
+  sw.addEventListener('controllerchange', () => { last = 0; look() })
+  const back = () => { if (!document.hidden) { look(); if (ready()) told() } }
+  document.addEventListener('visibilitychange', back)
+  for (const e of ['pageshow', 'focus', 'online']) addEventListener(e, back)
+  setInterval(back, 6e5)
+  told()
+}
+export const served = () => !!running
