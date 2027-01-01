@@ -23,7 +23,8 @@ dialog{background:var(--paper);color:inherit;border:0;border-radius:28px;width:m
 dialog::backdrop{background:#09273560;backdrop-filter:blur(6px)}
 dialog button{border:1px solid #78a5a660;margin:3px}
 .primary{background:#236d69;color:white;width:90%;border-radius:30px}
-p{line-height:1.55}#levels{max-height:40vh;overflow:auto;margin:14px 0}#levels button{width:17%;border-radius:14px}
+p{line-height:1.55}#levels{max-height:32vh;overflow:auto;margin:14px 0}#levels button{width:17%;border-radius:14px}
+#extras{margin-top:10px}#extras button,.wide{width:auto;height:auto;min-height:40px;border-radius:30px;padding:8px 14px;font-size:13px;font-weight:550}ol{text-align:left;line-height:1.55;padding-left:24px}
 @media(min-width:650px){main{padding-inline:30px}}
 @media(max-height:600px){main{padding-block:6px}h1{font-size:24px}#message{min-height:24px;margin:0;padding:2px 10px}footer button{height:40px;display:flex;justify-content:center;gap:5px}#board{margin:0}}
 </style></head><body>
@@ -417,13 +418,71 @@ $('#hint').onclick=()=>{
 }
 function complete(){
  dialog.innerHTML='<h2>Level complete</h2><p>'+moveSummary()+'<br>'+done.length+' of 120 levels sorted</p><button class=primary>'+(level===120?'Play again':'Next level')+'</button><button class=primary>Levels</button>'
- dialog.querySelector('button').onclick=()=>start(level%120+1);dialog.lastChild.onclick=menu;dialog.showModal()
+ dialog.querySelector('button').onclick=()=>start(level%120+1);dialog.lastChild.onclick=menu;if(!dialog.open)dialog.showModal();protect()
 }
 function menu(){
  if(anim)return
- dialog.innerHTML='<h2>Stillwater</h2><small>Version 1.8</small><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><button class=primary>Back to game</button>'
+ dialog.innerHTML='<h2>Stillwater</h2><small>Version 1.9</small><p>Tap a tube, then one with the same top color. The entire top band must fit. Empty tubes and full single-color tubes lock with a cork. Leave just one color in each tube, even if it’s partly full.</p><small>'+done.length+' / 120 sorted</small><div id=levels></div><div id=extras><button id=backup>Back up</button><button id=restore>Load backup</button>'+(installable()?'<button id=install>Install</button>':'')+'</div><button class=primary>Back to game</button>'
+ $('#backup').onclick=backup;$('#restore').onclick=restore;if($('#install'))$('#install').onclick=install
  for(let i=1;i<=120;i++){let el=document.createElement('button');el.textContent=i+(done.includes(i)?' ✓':'');if(i===level)el.className='primary';el.onclick=()=>start(i);$('#levels').append(el)}
- dialog.lastChild.onclick=()=>won(b)?complete():dialog.close();dialog.showModal();$('#levels .primary').scrollIntoView({block:'nearest'})
+ dialog.lastChild.onclick=()=>won(b)?complete():dialog.close();if(!dialog.open)dialog.showModal();$('#levels .primary').scrollIntoView({block:'nearest'})
+}
+
+// Backups and installing. This page also works as a single downloaded file, so it all lives here.
+const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua)||/Macintosh/.test(ua)&&navigator.maxTouchPoints>1,firefox=/Firefox\//.test(ua)
+let offer
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e})
+addEventListener('appinstalled',()=>offer=null)
+function installable(){
+ if(location.protocol==='file:'||matchMedia('(display-mode: standalone)').matches||navigator.standalone)return ''
+ if(offer)return 'prompt'
+ if(ios)return 'ios'
+ if(firefox&&/Android/.test(ua))return 'android'
+ return /Macintosh/.test(ua)&&/Version\/(1[7-9]|[2-9]\d).*Safari/.test(ua)?'mac':''
+}
+// Ask the browser to keep our progress. Firefox puts the question to the player, so ask it rarely.
+async function protect(){
+ try{
+  if(!navigator.storage?.persist||await navigator.storage.persisted())return
+  if(firefox){if(Date.now()-(+localStorage['storage-asked']||0)<30*864e5)return;localStorage['storage-asked']=Date.now()}
+  await navigator.storage.persist()
+ }catch{}
+}
+function tell(title,body){dialog.innerHTML='<h2>'+title+'</h2>'+body+'<button class=primary>Back</button>';dialog.lastChild.onclick=menu}
+async function install(){
+ const how=installable()
+ if(how==='prompt'){const o=offer;offer=null;await o.prompt();await o.userChoice;return menu()}
+ const steps={ios:['Tap the Share button. Some versions keep it under the ⋯ menu.','Choose Add to Home Screen, then Add.'],mac:['Open the File menu in Safari.','Choose Add to Dock, then Add.'],android:['Open the browser menu.','Choose Install, or Add app to Home screen.']}[how]
+ const empty=how!=='android'&&done.length
+ tell('Install','<p>Stillwater opens full screen and plays without a connection.</p><ol>'+steps.map(s=>'<li>'+s+'</li>').join('')+'</ol>'+(empty?'<p>The installed copy starts from level 1. Back up here first, then choose Load backup in the new copy.</p><button class=wide id=backup>Back up</button>':''))
+ if(empty)$('#backup').onclick=backup
+}
+async function backup(event){
+ const button=event.currentTarget,text=JSON.stringify({app:'stillwater',backup:1,saved:new Date().toISOString(),data:{level,dark,historyList,done,b}})
+ const file=new File([text],'stillwater-'+done.length+'-levels-'+new Date().toISOString().slice(0,10)+'.json',{type:'application/json'})
+ if(ios&&navigator.canShare?.({files:[file]})){
+  try{await navigator.share({files:[file]});button.textContent='Backed up';return}catch(e){if(e.name==='AbortError')return}
+ }
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;dialog.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000);button.textContent='Backed up'
+}
+const isLevel=n=>Number.isInteger(n)&&n>0&&n<121
+const isBoard=v=>Array.isArray(v)&&v.length>2&&v.length<13&&v.every(a=>Array.isArray(a)&&a.length<5&&a.every(n=>Number.isInteger(n)&&n>=0&&n<8))
+function restore(){
+ const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.hidden=true;dialog.append(input)
+ input.onchange=async()=>{
+  try{
+   if(input.files[0].size>2e7)throw 0
+   const o=JSON.parse(await input.files[0].text()),v=o.data
+   if(o.app!=='stillwater'||o.backup!==1||!isLevel(v.level)||!Array.isArray(v.done))throw 0
+   // Sorted levels are only ever added. The puzzle on the board comes from the backup.
+   done=[...new Set([...done,...v.done.filter(isLevel)])]
+   const boards=isBoard(v.b)&&!won(v.b)?v.b:null,past=Array.isArray(v.historyList)?v.historyList.filter(isBoard):[]
+   start(v.level);if(boards){b=boards;historyList=past;refresh()}
+   menu()
+  }catch{tell('Nothing was loaded','<p>That file is not a Stillwater backup.</p>')}
+ }
+ input.click()
 }
 $('#menu').onclick=menu;dialog.oncancel=e=>{if(won(b))e.preventDefault()}
 if(!b)b=generate(level).b

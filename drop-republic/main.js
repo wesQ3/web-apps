@@ -11,6 +11,7 @@ import { MapView } from './view.js'
 import { Stage } from './stage.js'
 import { drawTitle } from './title.js'
 import { unlock, music, sting, sfx, toggle, isOn } from './sound.js'
+import * as pwa from './pwa.js'
 
 const $ = s => document.querySelector(s), N = v => Math.round(v).toLocaleString('en'), sign = v => (v >= 0 ? '+' : '−') + N(Math.abs(v)), clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const many = (n, w) => `${N(n)} ${w}${Math.round(n) === 1 ? '' : 's'}`
@@ -211,7 +212,7 @@ function designs() {
 let draft = {}
 function menu() {
   const g = S.goal()
-  return `<h2>${S.mission?.name || (S.mission?.id ? MISSIONS[S.mission.id - 1].name : 'Free posting')}</h2><p style="margin:6px 0">${g.text}${S.mission?.limit ? `, before turn ${S.mission.limit}` : ''}. <span class="dim">Turn ${S.turn}, ${LEVELS.find(l => l.id === S.level).name} difficulty.</span></p><div class="stats">${S.players.filter(P => P.id).map(P => `<div><small style="color:${FACTIONS[P.f].color}">${FACTIONS[P.f].short}</small>${P.alive ? `${S.planets.filter(p => S.seen[p.id]?.owner === P.id).length} known` : 'destroyed'}</div>`).join('')}</div><h3>Battles</h3><div class="seg">${[['ask', 'Ask me'], ['watch', 'Always command'], ['auto', 'Always resolve']].map(([k, n]) => `<button class="btn ${profile.fights === k ? 'on' : ''}" data-act="fights" data-arg="${k}">${n}</button>`).join('')}</div><h3>Sound</h3><div class="row"><button class="btn grow ${isOn('music') ? 'on' : ''}" data-act="audio" data-arg="music">Music ${isOn('music') ? 'on' : 'off'}</button><button class="btn grow ${isOn('sound') ? 'on' : ''}" data-act="audio" data-arg="sound">Effects ${isOn('sound') ? 'on' : 'off'}</button></div><div class="row wrap" style="margin-top:14px"><button class="btn grow" data-act="manual">Field manual</button><button class="btn grow" data-act="quit">Save and leave</button></div>`
+  return `<h2>${S.mission?.name || (S.mission?.id ? MISSIONS[S.mission.id - 1].name : 'Free posting')}</h2><p style="margin:6px 0">${g.text}${S.mission?.limit ? `, before turn ${S.mission.limit}` : ''}. <span class="dim">Turn ${S.turn}, ${LEVELS.find(l => l.id === S.level).name} difficulty.</span></p><div class="stats">${S.players.filter(P => P.id).map(P => `<div><small style="color:${FACTIONS[P.f].color}">${FACTIONS[P.f].short}</small>${P.alive ? `${S.planets.filter(p => S.seen[p.id]?.owner === P.id).length} known` : 'destroyed'}</div>`).join('')}</div><h3>Battles</h3><div class="seg">${[['ask', 'Ask me'], ['watch', 'Always command'], ['auto', 'Always resolve']].map(([k, n]) => `<button class="btn ${profile.fights === k ? 'on' : ''}" data-act="fights" data-arg="${k}">${n}</button>`).join('')}</div><h3>Sound</h3><div class="row"><button class="btn grow ${isOn('music') ? 'on' : ''}" data-act="audio" data-arg="music">Music ${isOn('music') ? 'on' : 'off'}</button><button class="btn grow ${isOn('sound') ? 'on' : ''}" data-act="audio" data-arg="sound">Effects ${isOn('sound') ? 'on' : 'off'}</button></div><div class="row wrap" style="margin-top:14px"><button class="btn grow" data-act="manual">Field manual</button><button class="btn grow" data-act="backup">Back up</button><button class="btn grow" data-act="quit">Save and leave</button></div>`
 }
 
 // ---------- pop-ups ----------
@@ -295,7 +296,7 @@ async function endTurn() {
 const save = () => { if (S && !S.over) store.set('save', { sim: S.save(), name: S.name }) }
 async function finish() {
   const w = S.over.won, id = S.mission?.id, m = id ? MISSIONS[id - 1] : null, got = m && w ? medals(m, S.over.turn) : 0
-  store.drop('save'); if (w) { profile.wins++; if (m) profile.medals[id] = Math.max(profile.medals[id] || 0, got) } keep(); sting(w ? 'won' : 'lost')
+  store.drop('save'); if (w) { profile.wins++; if (m) profile.medals[id] = Math.max(profile.medals[id] || 0, got) } keep(); if (w) pwa.protect(); sting(w ? 'won' : 'lost')
   const T = S.stats, why = w ? m ? `${m.name} is complete.` : S.goal().landslide ? 'Seven worlds in ten fly our flag. The rest have asked for application forms.' : 'The last enemy of the Republic is gone. We will have to find some more.' : S.over.why === 'late' ? 'Time has run out. The Senate has reassigned your parking space.' : S.over.why === 'goal' ? S.mission?.goal.k === 'brain' ? 'The brain bug is dead. We needed it alive.' : 'The world we had to keep is lost.' : 'Our last world has fallen. The Republic will remember you, once it has finished evacuating.'
   const k = await ask(`${cast({ face: w ? 'marshal' : 'anchor', tone: w ? 'good' : 'bad', title: w ? 'Mission accomplished' : 'Mission failed' })}<div class="body">${got ? `<div class="row" style="justify-content:center">${pic('icon.honour', 2).repeat(got)}</div>` : ''}<p>${why}</p><div class="stats"><div><small>Turns</small>${S.over.turn}</div><div><small>Battles won</small>${T.won}/${T.battles}</div><div><small>Ships destroyed</small>${T.kills}</div><div><small>Ships lost</small>${T.lost}</div><div><small>Worlds taken</small>${T.taken}</div><div><small>Honour</small>${N(plan().honour)}</div></div><div class="row"><button class="btn red grow" data-act="answer" data-arg="on">${w && m && id < MISSIONS.length ? 'Next mission' : 'Continue'}</button>${w ? '' : '<button class="btn grow" data-act="answer" data-arg="again">Try again</button>'}</div></div>`)
   const again = k === 'again' && S.opts; S = null; if (again) return begin(again); toTitle(m ? 'campaign' : 'main')
@@ -311,10 +312,40 @@ let roll = null
 function titlePage() {
   const s = store.get('save', null), t = $('#title'), back = '<button class="btn" data-act="page" data-arg="main">Back</button>'
   t.innerHTML = page === 'press' ? `<button class="press" data-act="page" data-arg="main"><span>Tap to enlist</span></button>`
-    : page === 'main' ? `<div class="menu2">${s ? '<button class="btn red" data-act="resume">Continue</button>' : ''}<button class="btn ${s ? '' : 'red'}" data-act="page" data-arg="campaign">Campaign</button><button class="btn" data-act="page" data-arg="posting">Free posting</button><div class="row"><button class="btn grow" data-act="manual">Field manual</button><button class="btn" data-act="audio" data-arg="music">${isOn('music') ? 'Music on' : 'Music off'}</button></div></div>`
+    : page === 'main' ? `<div class="menu2">${s ? '<button class="btn red" data-act="resume">Continue</button>' : ''}<button class="btn ${s ? '' : 'red'}" data-act="page" data-arg="campaign">Campaign</button><button class="btn" data-act="page" data-arg="posting">Free posting</button><div class="row"><button class="btn grow" data-act="manual">Field manual</button><button class="btn" data-act="audio" data-arg="music">${isOn('music') ? 'Music on' : 'Music off'}</button></div><div class="extras">${pwa.installable() ? '<button class="btn" data-act="install">Install</button>' : ''}${s || profile.wins ? '<button class="btn" data-act="backup">Back up</button>' : ''}<button class="btn" data-act="restore">Load backup</button></div></div>`
     : page === 'campaign' ? `<div class="scroll plate"><div class="row between"><h2>${rank()}</h2>${back}</div><p class="dim" style="margin:6px 0">Every medal counts towards promotion.</p>${MISSIONS.map((m, i) => { const got = profile.medals[m.id] || 0, open = !i || profile.medals[MISSIONS[i - 1].id]; return `<button class="mission" data-act="mission" data-arg="${i}" ${open ? '' : 'disabled'}><span class="no">${m.id}</span><span class="grow" style="flex:1">${m.name}<br><span class="small">${open ? `${m.foes.length > 1 && m.foes[0] === m.foes[1] ? 'Two swarms of ' + FACTIONS[m.foes[0]].short : m.foes.map(f => FACTIONS[f].short).join(', ')}, ${LEVELS.find(l => l.id === m.level).name}` : 'Finish the mission before'}</span></span><span class="row" style="gap:1px">${got ? pic('icon.honour').repeat(got) : ''}</span></button>` }).join('')}</div>`
     : `<div class="scroll plate"><div class="row between"><h2>Free posting</h2>${back}</div><div class="field"><label>Difficulty</label>${chips('level', LEVELS.map(l => [l.id, l.name]))}<p class="small" style="margin-top:5px">${LEVELS.find(l => l.id === setup.level).blurb}</p></div><div class="field"><label>Map</label>${chips('size', Object.entries(SIZES).map(([k, v]) => [k, `${v.name} (${v.n})`]))}</div><div class="field"><label>Shape</label>${chips('shape', Object.entries(SHAPES))}</div><div class="field"><label>Enemies, up to ${SIZES[setup.size].foes}</label>${chips('foes', FOES.map(f => [f, FACTIONS[f].short]))}</div><button class="btn red wide" style="margin-top:14px" data-act="skirmish">Deploy</button><button class="btn wide" style="margin-top:8px" data-act="random">Random mission</button></div>`
 }
+
+// ---------- backups and installing ----------
+const note = (t, x) => modal(`${cast({ face: 'sergeant', title: t }, 'Records')}<div class="body"><p>${x}</p><button class="btn red" data-act="shut">Close</button></div>`)
+async function backup() {
+  save(); const s = store.get('save', null)
+  try { if (await pwa.backup('drop-republic', s?.name || 'record', { save: s && { name: s.name, sim: JSON.parse(s.sim) }, profile, setup })) sfx('ok') } catch (e) { console.error(e); note('No backup was made', 'This browser would not hand over the file.') }
+}
+// Medals are only ever added to. A war in the backup replaces the one in progress, after asking.
+async function restore() {
+  let d; try { d = await pwa.restore('drop-republic') } catch (e) { return note('Nothing was loaded', e.message) }
+  if (!d) return
+  let war = null
+  if (d.save) try { const sim = JSON.stringify(d.save.sim), t = new Sim({ save: sim }); t.forecast(0); t.goal(); t.votes(); t.planets.forEach(p => t.planet(p.id)); if (!t.players[0] || !Number.isFinite(t.turn)) throw new Error('bad save'); war = { sim, name: String(d.save.name || ''), turn: t.turn } } catch (e) { console.error(e); return note('Nothing was loaded', 'That backup is damaged.') }
+  if (war && store.get('save', null)) {
+    const k = await ask(`${cast({ face: 'marshal', title: 'Replace the war in progress?' }, 'Records')}<div class="body"><p>The backup holds ${war.name || 'a war'}, turn ${war.turn}. It takes the place of the war you are fighting now. Your medals stay either way.</p><div class="row wrap"><button class="btn red grow" data-act="answer" data-arg="yes">Replace it</button><button class="btn grow" data-act="answer" data-arg="">Keep mine</button></div><button class="btn" data-act="backup">Back up mine first</button></div>`)
+    if (!k) war = null
+  }
+  if (war) store.set('save', { sim: war.sim, name: war.name })
+  const p = d.profile || {}
+  for (const m of MISSIONS) { const n = Math.min(3, Math.floor(+p.medals?.[m.id] || 0)); if (n > (profile.medals[m.id] || 0)) profile.medals[m.id] = n }
+  profile.wins = Math.max(profile.wins, Math.floor(+p.wins || 0)); if (['ask', 'watch', 'auto'].includes(p.fights)) profile.fights = p.fights
+  keep(); sfx('medal'); titlePage()
+}
+async function install() {
+  const k = pwa.installable(); if (!k) return
+  if (k === 'prompt') return pwa.install()
+  const mine = pwa.startsEmpty(k) && (store.get('save', null) || profile.wins)
+  modal(`${cast({ face: 'sergeant', title: 'Install Drop Republic' }, 'Records')}<div class="body"><p>It opens full screen and plays without a connection.</p><ol class="steps">${pwa.steps[k].map(t => `<li>${t}</li>`).join('')}</ol>${mine ? '<p>The installed copy starts with a clean record. Back up here first, then choose Load backup in the new copy.</p>' : ''}<div class="row">${mine ? '<button class="btn red grow" data-act="backup">Back up</button>' : ''}<button class="btn grow" data-act="shut">Close</button></div></div>`)
+}
+pwa.onInstallChange(() => { if (view && !S && page === 'main') titlePage() })
 
 // ---------- what buttons do ----------
 const P0 = () => S.planet(sel)
@@ -334,9 +365,9 @@ const ACT = {
   async scrap() { const f = S.fleets.find(f => f.id === order.fleet), go = chosen(); if (await ask(`<div class="body"><h2>Scrap ${many(go.length, 'ship')}?</h2><p>${tally(go)}. The yard keeps the metal; the crews get a certificate.</p><div class="row"><button class="btn red grow" data-act="answer" data-arg="1">Scrap</button><button class="btn grow" data-act="answer" data-arg="">Keep</button></div></div>`)) { S.scrap(0, f, go.map(s => s.id)); sfx('boom', .5); order = null; aim(); sheet = null; save(); draw() } },
   focus(t, d) { const F = plan().focus; F[t] = clamp(F[t] + d, 0, 5); sfx('tap'); save(); draw() }, drive() { S.saucepans(0) ? sfx('built', .8) : sfx('no'); save(); draw() },
   hull(k) { openHull = openHull === k ? null : k; if (openHull) { const { k: _, proto, ...b } = S.blueprint(0, k); draft = { k, ...b } } sfx('tap'); draw() }, dial(t, d) { draft[t] += d; sfx('tap'); draw() }, newest() { draft = { k: openHull, ...S.newest(0, openHull) }; sfx('tap'); draw() }, adopt() { S.design(0, openHull, draft); openHull = null; sfx('ok'); save(); draw() },
-  fights(k) { profile.fights = k; keep(); sfx('tap'); draw() }, audio(k) { unlock(); toggle(k); sfx('tap'); S ? draw() : titlePage() }, manual() { sfx('open', .6); manual() }, quit() { save(); sfx('tap'); toTitle() },
+  fights(k) { profile.fights = k; keep(); sfx('tap'); draw() }, audio(k) { unlock(); toggle(k); sfx('tap'); S ? draw() : titlePage() }, manual() { sfx('open', .6); manual() }, backup, restore, install, reload() { save(); location.reload() }, quit() { save(); sfx('tap'); toTitle() },
   answer(v) { sfx('ok', .7); answer?.(v) },
-  page(k) { unlock(); if (page === 'press') music('title'); sfx('ok'); page = k; titlePage() }, resume() { const s = store.get('save', null); try { S = new Sim({ save: s.sim }); sfx('turn'); enter(); christen() } catch { store.drop('save'); titlePage() } }, mission(i) { sfx('turn'); mission(+i) },
+  page(k) { unlock(); if (page === 'press') music('title'); sfx('ok'); page = k; titlePage() }, resume() { const s = store.get('save', null); try { S = new Sim({ save: s.sim }); sfx('turn'); enter(); christen(); pwa.protect() } catch (e) { console.error(e); S = null; toTitle(); note('That war would not open', 'The save is still here. Back it up before you start another war, which would replace it.') } }, mission(i) { sfx('turn'); mission(+i) },
   set(a) { const [k, v] = a.split(':'); if (k === 'foes') { const l = setup.foes; setup.foes = l.includes(v) ? l.length > 1 ? l.filter(f => f !== v) : l : [...l, v].slice(-SIZES[setup.size].foes) } else { setup[k] = v; setup.foes = setup.foes.slice(0, SIZES[setup.size].foes) } store.set('setup', setup); sfx('tap'); const e = $('#title .scroll'), y = e.scrollTop; titlePage(); $('#title .scroll').scrollTop = y },
   skirmish() { sfx('turn'); begin({ size: setup.size, shape: setup.shape, level: setup.level, foes: setup.foes }) },
   random() { const m = randomMission(Math.random, FOES); sfx('turn'); begin({ ...m, level: setup.level, mission: { goal: m.goal, name: m.name }, brief: `Your posting has come through. Opposition: ${m.foes.map(f => FACTIONS[f].name).join(', ')}. ${FACTIONS[m.foes[0]].blurb}` }) },
@@ -381,7 +412,10 @@ async function boot() {
   $('#title').innerHTML = '<div class="bar2"><i style="width:4%"></i></div>'; document.body.className = 'titled'
   try { heads.load().catch(e => console.warn('No 3D portraits:', e)); await Promise.all([load(k => { $('.bar2 i').style.width = 4 + k * 96 + '%' }), document.fonts.load('18px Jersey'), document.fonts.load('18px Ops')]) } catch (e) { $('#title').innerHTML = `<div class="scroll plate"><h2>The Republic is not available</h2><p style="margin:8px 0">Some files did not load. Check your connection and try again.</p><button class="btn red" onclick="location.reload()">Reload</button></div>`; console.error(e); return }
   view = new MapView(low, high, tapped); fit(); titlePage(); requestAnimationFrame(frame)
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {})
+  pwa.serve(() => {
+    if (S) { const b = document.createElement('button'); b.className = 'toast good'; b.dataset.act = 'reload'; b.textContent = 'A new version is ready. Tap to save and reload.'; $('#wire').prepend(b); setTimeout(() => { b.remove(); ticker() }, 30000) }
+    else if ((page === 'press' || page === 'main') && $('#modal').hidden) location.reload()
+  })
 }
 Object.defineProperty(window, 'dropRepublic', { get: () => ({ S, view, stage, draw, select, ACT }) })   // for poking at in the console
 boot()

@@ -1,9 +1,10 @@
 // Input, panels and the main loop.
-import { ROOMS, SHAFTS, CORRIDOR, CATS, RANKS, W, D, GATE, MONTHS, SEASONS, WONDERS, stratumAt } from './data.js'
+import { ROOMS, SHAFTS, CORRIDOR, CATS, RANKS, W, D, DAY, GATE, MONTHS, SEASONS, WONDERS, stratumAt } from './data.js'
 import { Sim } from './sim.js'
 import { View } from './render.js'
 import { loadDwarves, loadPictures, forgetThumbs, thumb, face, propArt } from './art.js'
 import { sound, setSound, soundOn } from './sound.js'
+import * as pwa from './pwa.js'
 
 const $ = s => document.querySelector(s)
 const SAVE = 'mountainhome-save'
@@ -94,13 +95,13 @@ function holdWedding(id) {
 }
 $('#wedding').onclick = () => { sound('tap'); planWedding() }
 
-function toast(text, tone = '', x, y) {
+function toast(text, tone = '', x, y, act) {
   const b = document.createElement('button')
   b.className = tone; b.textContent = text
-  b.onclick = () => { if (x !== undefined) view.glide(x, y); b.remove() }
+  b.onclick = () => { if (x !== undefined) view.glide(x, y); b.remove(); act?.() }
   $('#toasts').prepend(b)
   while ($('#toasts').children.length > 3) $('#toasts').lastChild.remove()
-  setTimeout(() => b.remove(), 4200 + text.length * 45)
+  setTimeout(() => b.remove(), act ? 30000 : 4200 + text.length * 45)
 }
 
 // ---------- building menu ----------
@@ -328,7 +329,7 @@ function ledger() {
     ${sim.dwarves.some(d => d.pet) ? `<h3>Dwarves you named</h3><div class="people">${sim.dwarves.filter(d => d.pet).slice(0, 24).map(d => `<button data-find="${d.id}" aria-label="${esc(d.name)}"><img class="px" src="${face(d.spr)}" alt=""></button>`).join('')}</div>` : ''}
     ${sim.artifacts.length ? `<h3>Artifacts</h3>${sim.artifacts.slice(-6).reverse().map(a => `<p><b>${a.title}</b>, a ${a.stuff} ${a.thing} by ${a.by}, worth ${money(a.value)}.</p>`).join('')}` : ''}
     <h3>Chronicle</h3><div class="log">${sim.log.slice(0, 14).map(l => `<p><b>${MONTHS[l.day % 12]}, yr ${1 + Math.floor(l.day / 12)}</b> ${esc(l.text)}</p>`).join('') || '<p>Nothing yet.</p>'}</div>
-    <div class="acts"><button class="btn small gold" data-close>Back to the mountain</button><button class="btn small" data-sound>Sound: ${soundOn() ? 'on' : 'off'}</button><button class="btn small" data-quit>Title screen</button></div>`)
+    <div class="acts"><button class="btn small gold" data-close>Back to the mountain</button><button class="btn small" data-backup>Back up</button><button class="btn small" data-sound>Sound: ${soundOn() ? 'on' : 'off'}</button><button class="btn small" data-quit>Title screen</button></div>`)
 }
 function explainDemand() {
   const w = (v, a, b, c) => v > 25 ? a : v < -25 ? c : b, d = sim.demand
@@ -341,6 +342,7 @@ function dialog(html, then) { const d = $('#dialog'); d.innerHTML = html; answer
 $('#dialog').addEventListener('click', e => {
   const b = e.target.closest('button'), d = $('#dialog')
   if (!b) { if (e.target === d && !answer) d.close(); return }
+  if (b.dataset.backup !== undefined) return keepCopy(b)
   if (b.dataset.sound !== undefined) { setSound(!soundOn()); b.textContent = `Sound: ${soundOn() ? 'on' : 'off'}`; return sound('coin') }
   if (b.dataset.find) { d.close(); select({ dwarf: +b.dataset.find }); return }
   if (b.dataset.venue) { d.close(); holdWedding(+b.dataset.venue); return }
@@ -370,7 +372,7 @@ function drain() {
     else if (e.type === 'wed') { sound('wed'); view.burst(e.x, e.y, ['#f0607c', '#ffe27a', '#fff3f5', '#7fd8c0'], 60, 1.2) }
     else if (e.type === 'sleigh') view.sleigh = 9
     else if (e.type === 'rank') {
-      sound('rank'); refresh()
+      sound('rank'); refresh(); pwa.protect()
       const won = e.rank === 6, open = Object.values(items).filter(i => i.rank === e.rank && !i.hidden).map(i => i.name)
       dialog(`<img class="px face" src="${face(won ? 'monarch' : 'herald')}" alt=""><h2>${won ? `Hail ${esc(sim.name)}, the Mountainhome!` : `${esc(sim.name)} is now a ${RANKS[e.rank].name}`}</h2><p>${won ? `From one gate in a hillside to a throne beside the magma. ${sim.pop} dwarves raise their mugs to you. The mountain is yours for as long as you care to dig.` : `The monarch sends ${money(RANKS[e.rank].bonus)} and new plans.`}</p>${open.length ? `<h3>You can now build</h3><p>${open.join(', ')}.</p>` : ''}<div class="acts"><button class="btn gold" data-close>${won ? 'Raise a mug' : 'Onward and downward'}</button></div>`)
     }
@@ -509,7 +511,7 @@ function title() {
   cancel(); picked = null; tab = ''; view.focus = null; view.lens = ''; $('#toasts').innerHTML = ''
   document.body.className = 'titled'
   const s = stored()
-  $('#found').hidden = !!s; $('#resume').hidden = $('#fresh').hidden = !s
+  $('#found').hidden = !!s; $('#resume').hidden = $('#fresh').hidden = $('#backup').hidden = !s
   if (s) $('#resume').textContent = `Return to ${s.name}`
   view.zoom = Math.max(2, Math.round(view.dpr * 1.3)); view.x = (GATE + 3) * 16; view.y = 30; view.clamp()
 }
@@ -527,8 +529,35 @@ $('#found').onsubmit = e => {
   toast('Drag to look around, pinch to zoom, tap anything to inspect it.')
   toast(`${sim.name} is founded. Strike the earth!`, 'good')
 }
-$('#resume').onclick = () => { const s = stored(); if (s) { sound('good'); try { begin(Sim.load(s)) } catch (err) { console.error(err); toast('That save could not be read.', 'bad') } } }
+$('#resume').onclick = () => { const s = stored(); if (s) { sound('good'); try { begin(Sim.load(s)); pwa.protect() } catch (err) { console.error(err); toast('That save could not be read.', 'bad') } } }
 $('#fresh').onclick = () => dialog(`<h2>Abandon the old colony?</h2><p>Founding a new colony replaces ${esc(stored()?.name || 'the old one')} for good.</p><div class="acts"><button class="btn" data-close>Keep it</button><button class="btn gold" data-fresh>Found a new one</button></div>`)
+// ---------- backups and installing ----------
+async function keepCopy(b) {
+  const s = playing ? sim.save() : stored()
+  if (!s) return
+  try { if (await pwa.backup('mountainhome', s.name, s) && b) b.textContent = 'Backed up' } catch (err) { console.error(err); if (b) b.textContent = 'Could not back up' }
+}
+$('#backup').onclick = e => keepCopy(e.currentTarget)
+$('#restore').onclick = async () => {
+  const sorry = text => dialog(`<h2>Nothing was loaded</h2><p>${esc(text)}</p><div class="acts"><button class="btn gold" data-close>All right</button></div>`)
+  let s, t
+  try { s = await pwa.restore('mountainhome') } catch (err) { return sorry(err.message) }
+  if (!s) return
+  // Live in it for a moment before trusting it with the only save.
+  try { t = Sim.load(structuredClone(s)); for (let i = 0; i < 40; i++) t.step(.05); if (!Number.isFinite(t.money) || !RANKS[t.rank]) throw new Error('bad save') } catch (err) { console.error(err); return sorry('That backup is damaged.') }
+  const old = stored(), about = (n, r, p, d) => `<b>${esc(n)}</b>, ${RANKS[r].name} of ${p}, year ${1 + Math.floor(d / 12)}`
+  const put = () => { try { localStorage.setItem(SAVE, JSON.stringify(s)) } catch { return sorry('This browser will not let the game save.') } title(); sound('good') }
+  if (!old) return put()
+  dialog(`<h2>Replace your colony?</h2><p>The backup holds ${about(s.name, t.rank, t.pop, t.day)}.</p><p>It takes the place of ${about(old.name, RANKS[old.rank] ? old.rank : 1, old.dwarves?.length || 0, Math.floor((old.t || 0) / DAY))}, which will be gone for good unless you back it up.</p><div class="acts"><button class="btn gold" data-answer="yes">Replace it</button><button class="btn" data-backup>Back up first</button><button class="btn" data-answer="no">Cancel</button></div>`, yes => { if (yes) put() })
+}
+const offerInstall = () => { $('#install').hidden = !pwa.installable() }
+pwa.onInstallChange(offerInstall); offerInstall()
+$('#install').onclick = () => {
+  const k = pwa.installable()
+  if (k === 'prompt') return pwa.install()
+  const s = pwa.startsEmpty(k) && stored()
+  dialog(`<h2>Install Mountainhome</h2><p>It opens full screen and plays without a connection.</p><ol>${pwa.steps[k].map(t => `<li>${t}</li>`).join('')}</ol>${s ? `<h3>Take ${esc(s.name)} with you</h3><p>The installed copy starts with no saves of its own. Back up here first, then choose Load a backup in the new copy.</p>` : ''}<div class="acts">${s ? '<button class="btn gold" data-backup>Back up</button>' : ''}<button class="btn" data-close>Close</button></div>`)
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else last = performance.now() })
 addEventListener('pagehide', save)
 
@@ -560,8 +589,7 @@ async function start() {
 }
 start()
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  const had = navigator.serviceWorker.controller
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {})
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; if (!playing) location.reload(); else toast('A new version is ready. It loads next time you open the game.', 'good') })
-}
+pwa.serve(() => {
+  if (playing) toast('A new version is ready. Tap here to save and reload.', 'good', undefined, undefined, () => { save(); location.reload() })
+  else if (!$('#dialog').open) location.reload()
+})

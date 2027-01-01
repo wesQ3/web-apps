@@ -72,8 +72,8 @@ export function show(box, text = '') {
   const c = document.createElement('canvas'), dpr = window.devicePixelRatio || 1, q = Math.max(1, Math.round(dpr)) / dpr, x = c.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches, bug = box.querySelector('.bug'), me = live = {}, from = performance.now()
   let last = 0; c.className = 'px bust'; c.setAttribute('aria-hidden', 'true')
   const frame = ms => {
-    if (live !== me || last && !c.isConnected) return
-    if (ms - last > 45 || !last) {
+    if (live !== me || !box.isConnected || last && !c.isConnected) return
+    if (box.clientWidth && box.clientHeight && (ms - last > 45 || !last)) {
       const W = Math.ceil(box.clientWidth / q), H = Math.ceil(box.clientHeight / q); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = W * q + 'px'; c.style.height = H * q + 'px' }
       const t = still ? 0 : (ms - from) / 1000 + .4; if (!paint(x, who, pose(who, t, t < 1 + text.length / 24, box.classList.contains('bad')), { under: bug ? bug.offsetHeight / q : 0 })) { if (c.isConnected) c.remove(); box.classList.remove('live3d'); return }
       if (!last) { box.prepend(c); box.classList.add('live3d') } last = ms || 1

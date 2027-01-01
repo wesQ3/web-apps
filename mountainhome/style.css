@@ -107,6 +107,9 @@ input{font:700 20px "Trebuchet MS",system-ui,sans-serif;width:100%;height:48px;t
 #title .gold{width:100%;height:52px;text-align:center;font-weight:700;font-size:17px;margin-top:10px;border:2px solid #120d0b}
 #title .plain{margin-top:12px;padding:11px 18px;background:#1b1513cc;font-weight:700}
 
+#extras{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:14px}#extras button{padding:9px 13px;background:#1b1513cc;font-size:13px;font-weight:700;color:var(--text)}
+#dialog ol{margin:8px 0;padding-left:22px}#dialog ol li{padding:2px 0}#dialog ol li::before{content:none}
+
 dialog{background:var(--panel);color:var(--text);border:2px solid #120d0b;box-shadow:inset 0 2px 0 #4b3c33,0 8px 0 #0006;padding:18px;width:min(92vw,440px);max-height:84vh;overflow:auto;overscroll-behavior:contain}
 dialog::backdrop{background:#0d0908b0}
 dialog h2{font:700 25px/1.15 Georgia,serif;margin:0 0 8px;color:#fff3d2}
