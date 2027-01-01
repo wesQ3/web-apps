@@ -141,7 +141,7 @@ export class Sim {
     if (!surface && !link) return no(this.levelOpen(y) ? 'Something blocks the way there' : 'Bring stairs or a lift to this level first')
     if (link) for (let i = link[0]; i < link[1]; i++) cost += this.digCost(i, y)
     if (cost > this.money) return { ok: false, why: 'Not enough ☼', cost, corridor: link }
-    const warn = r.power && this.reachCrank(x, x + r.w, y - r.h + 1, y) < 0 ? 'No crankshaft within 14 tiles' : r.gen && r.where !== 'surface' && this.reachCrank(x, x + r.w, y, y) < 0 ? 'Add a crankshaft nearby to carry this power' : this.homeNoise(id, x, y)
+    const warn = r.power && this.reachCrank(x, x + r.w, y - r.h + 1, y) < 0 ? 'No crankshaft within 14 tiles' : r.gen && r.where !== 'surface' && this.reachCrank(x, x + r.w, y, y) < 0 ? this.crankSpots({ x, y, w: r.w, h: 1 }).length ? 'Add a crankshaft nearby to carry this power' : 'Too far out for any crankshaft to reach' : this.homeNoise(id, x, y)
     return { ok: true, cost, corridor: link, warn }
   }
   homeNoise(id, x, y) {
@@ -230,7 +230,7 @@ export class Sim {
         if (had) continue
         if (this.occ[c]) return no(`A room is in the way on level ${y}`)
         if (this.shaftAt[c]) return no('Another shaft is in the way')
-        if (this.lake[c]) return no(this.lake[c] === 1 ? 'The river blocks the shaft' : 'Magma blocks the shaft')
+        if (this.lake[c]) return no(`${this.lake[c] === 1 ? 'The river' : 'Magma'} blocks the shaft on level ${y}`)
         if (this.wonderAt(x + i, y)) return no('A natural cavern blocks the shaft')
         cost += this.digCost(x + i, y)
       }
@@ -347,12 +347,13 @@ export class Sim {
     }
     return Math.min(n, 3)
   }
-  // Crankshafts within reach of each other on a shared level join into one drive train.
+  // Crankshafts within reach of each other on a shared level, or end to end, join into one drive train.
+  meshes(a, b) { return a.y0 <= b.y1 && b.y0 <= a.y1 && Math.abs(a.x - b.x) <= CRANK_REACH || a.x === b.x && (a.y0 === b.y1 + 1 || b.y0 === a.y1 + 1) }
   buildPower() {
     const cranks = [...this.shafts.values()].filter(s => s.kind === 'crank')
     const parent = cranks.map((_, i) => i)
     const find = i => parent[i] === i ? i : parent[i] = find(parent[i])
-    cranks.forEach((a, i) => cranks.forEach((b, j) => { if (j > i && a.y0 <= b.y1 && b.y0 <= a.y1 && Math.abs(a.x - b.x) <= CRANK_REACH) parent[find(i)] = find(j) }))
+    cranks.forEach((a, i) => cranks.forEach((b, j) => { if (j > i && this.meshes(a, b)) parent[find(i)] = find(j) }))
     cranks.forEach((c, i) => c.net = find(i))
     this.nets = cranks.map(() => ({ supply: 0, demand: 0, ratio: 0 }))
     this.cranks = cranks
@@ -379,6 +380,81 @@ export class Sim {
     for (const s of this.shafts.values()) { const k = SHAFTS[s.kind]; if (k.power) { const p = k.power * s.cars.length; if (s.net >= 0) this.nets[s.net].demand += p; total.demand += p } }
     for (const n of this.nets) n.ratio = n.supply <= 0 ? 0 : n.demand <= n.supply ? 1 : n.supply / n.demand
     this.power = total
+  }
+  // ---------- planning crankshafts ----------
+  // Could a crankshaft pass through this cell?
+  crankFits(x, y) { const c = at(x, y); return x >= 0 && x < W && y >= 0 && y <= D && !this.occ[c] && !this.shaftAt[c] && !this.lake[c] && !this.wonderAt(x, y) }
+  // Every cell where a crankshaft would reach this room.
+  crankSpots(r) {
+    const out = []
+    for (let y = r.y - r.h + 1; y <= r.y; y++) for (let x = r.x - CRANK_REACH - 1; x <= r.x + r.w + CRANK_REACH; x++)
+      if ((x < r.x || x >= r.x + r.w) && this.crankFits(x, y) && (this.crankFits(x, y - 1) || this.crankFits(x, y + 1))) out.push({ x, y })
+    return out
+  }
+  // Rooms that make or use power but have no crankshaft in reach.
+  loose() { return [...this.rooms.values()].filter(r => (ROOMS[r.type].gen || ROOMS[r.type].power) && r.net < 0) }
+  // Everything a crankshaft at x reaches directly: { o, kind, x0, x1, y }, where y is a level they share.
+  crankLinks(x, y0, y1, self) {
+    const out = [], add = (o, kind, x0, w, top, y) => {
+      const gap = x >= x0 + w ? x - x0 - w : x < x0 ? x0 - x - 1 : 0
+      if (kind === 'crank' ? this.meshes(o, { x, y0, y1 }) : top <= y1 && y >= y0 && gap <= CRANK_REACH) out.push({ o, kind, x0, x1: x0 + w, y: Math.max(y0, Math.min(y1, y)) })
+    }
+    for (const r of this.rooms.values()) { const k = ROOMS[r.type]; if (k.gen || k.power) add(r, k.gen ? 'gen' : 'use', r.x, r.w, r.y - r.h + 1, r.y) }
+    for (const s of this.shafts.values()) if (s !== self && (s.kind === 'crank' || SHAFTS[s.kind].power)) add(s, s.kind === 'crank' ? 'crank' : 'lift', s.x, s.w, s.y0, s.y1)
+    return out
+  }
+  // What its drive train would make and use if this crankshaft stood here.
+  tryCrank(x, y0, y1) {
+    const s = { id: -1, kind: 'crank', x, y0, y1, w: 1, cars: [] }
+    this.shafts.set(-1, s); this.buildPower()
+    const { supply, demand } = this.nets[s.net]
+    this.shafts.delete(-1); this.buildPower()
+    return { supply, demand, links: this.crankLinks(x, y0, y1) }
+  }
+  // Machines worth running a crankshaft to, the ones that could do most good first.
+  unpowered() {
+    const rank = r => {
+      const k = ROOMS[r.type], n = this.nets[r.net]
+      if (k.gen) return n?.demand ? 0 : 1
+      return k.power && !n ? 2 : k.power && !n.supply ? 3 : 0
+    }
+    return [...this.rooms.values()].filter(rank).map(r => ({ r, rank: rank(r) }))
+  }
+  // The cheapest useful crankshaft for a room, or for the drive train it is on. Best is one that ties it
+  // to another train, then to something it could power or be powered by, then one that heads that way
+  // for a second shaft to finish, and last one which merely reaches it.
+  planCrank(r, only) {
+    const gen = ROOMS[r.type].gen, mine = this.cranks.filter(c => c.net === r.net)
+    const span = (o, pad) => ({ x0: o.x - pad, x1: o.x + o.w - 1 + pad, y0: o.y0 ?? o.y - o.h + 1, y1: o.y1 ?? o.y })
+    const from = mine.length ? mine.map(c => span(c, CRANK_REACH)) : [span(r, CRANK_REACH + 1)]
+    const trains = this.cranks.filter(c => c.net !== r.net && (gen || this.nets[c.net].supply > 0)).flatMap(c => [span(c, CRANK_REACH), { x0: c.x, x1: c.x, y0: c.y0 - 1, y1: c.y1 + 1 }])
+    const others = [...this.rooms.values()].filter(o => o !== r && (r.net < 0 || o.net !== r.net) && (gen ? ROOMS[o.type].power : ROOMS[o.type].gen)).map(o => span(o, CRANK_REACH + 1))
+    const search = (goals, stretch) => {
+      let best = null, score = Infinity
+      for (const a of from) for (let x = Math.max(0, a.x0); x <= Math.min(W - 1, a.x1); x++) {
+        if (only !== undefined && x !== only) continue
+        for (const g of goals) {
+          const short = g ? Math.max(0, g.x0 - x, x - g.x1) : 0
+          if (short && !stretch) continue
+          const extra = short * 200 + (!a.y0 && x >= GATE - 1 && x < GATE + GATE_W + 1 ? 1e5 : 0) + Math.max(0, r.x - x, x - r.x - r.w) * 4
+          const lo = g ? Math.max(a.y0, g.y0) : a.y0, hi = g ? Math.min(a.y1, g.y1) : a.y0
+          // On levels they share, a stub will do. Otherwise run from one to the other.
+          const tries = []
+          if (lo <= hi && g) for (let y = lo; y <= hi; y++) tries.push([y, y + 1], [y - 1, y])
+          else if (lo > hi) tries.push([hi, lo])
+          else for (let y = a.y0; y <= a.y1; y++) tries.push([y - 3, y], [y - 2, y], [y - 1, y], [y, y + 1])
+          for (let [y0, y1] of tries) {
+            if (!y0 && y1 < 3) y1 = 3       // from the surface, go deep enough to be handy
+            const less = g ? 0 : (3 - y1 + y0) * 200
+            if (extra + less + 80 >= score) continue
+            const c = this.checkShaft('crank', x, y0, y1)
+            if ((c.ok || c.why === 'Not enough ☼') && c.cost + extra + less < score) { score = c.cost + extra + less; best = { x, y0, y1 } }
+          }
+        }
+      }
+      return best
+    }
+    return search(trains) || search(others) || search(trains, true) || search(others, true) || (mine.length ? null : search([null]))
   }
   powered(r) { return r.net >= 0 && this.nets[r.net] ? this.nets[r.net].ratio : 0 }
 
@@ -951,6 +1027,14 @@ export class Sim {
     return 'longed for something better'
   }
   repairCost(r) { return Math.round(ROOMS[r.type].cost * .25) }
+  // The wrecked rooms the treasury can pay for: this one first, then the cheapest.
+  repairable(first) {
+    const all = [...this.rooms.values()].filter(r => r.broken).sort((a, b) => (b === first) - (a === first) || this.repairCost(a) - this.repairCost(b))
+    const list = []
+    let cost = 0
+    for (const r of all) { const c = this.repairCost(r); if (cost + c > this.money) break; cost += c; list.push(r) }
+    return { all: all.length, list, cost }
+  }
   repair(r) {
     const c = this.repairCost(r)
     if (this.money < c) return { ok: false, why: 'Not enough ☼' }

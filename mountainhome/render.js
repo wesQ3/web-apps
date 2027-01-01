@@ -14,7 +14,7 @@ export class View {
     this.g = el.getContext('2d', { alpha: false })
     this.zoom = 3; this.x = W * 8; this.y = 60       // centre of the screen, in world units
     this.chunks = new Map(); this.version = -1
-    this.fx = []; this.lens = ''; this.ghost = null; this.focus = null; this.time = 0
+    this.fx = []; this.lens = ''; this.ghost = null; this.plan = null; this.focus = null; this.time = 0
     this.pad = { top: 0, bottom: 0 }
     this.resize()
   }
@@ -123,6 +123,7 @@ export class View {
     for (const s of sim.shafts.values()) if (s.cars.length && see(s.x, s.y1, s.w, s.y1 - s.y0 + 1)) for (const c of s.cars) drawCar(g, s.kind, s.x * TILE, Math.round(c.y * LEVEL * z) / z, true)
     if (this.lens) this.drawLens(g, sim, see)
     this.marks(g, sim, t, see)
+    if (this.plan) this.drawPlan(g, sim, t, see)
     if (this.focus) this.drawFocus(g, sim, t)
     if (this.ghost) this.drawGhost(g, sim, t)
     this.effects(g, dt, ox, oy, z)
@@ -437,6 +438,40 @@ export class View {
     g.strokeStyle = '#241d1c'; g.lineWidth = 3; g.strokeRect(x - .5, y - .5, w + 1, h + 1)
     g.strokeStyle = c; g.lineWidth = 1; g.setLineDash([4, 3]); g.lineDashOffset = -t * 8; g.strokeRect(x - .5, y - .5, w + 1, h + 1); g.setLineDash([])
   }
+  // Where crankshafts could go, what has power, and what the crankshaft in hand would reach.
+  drawPlan(g, sim, t, see) {
+    const { slots, links, crank, bands } = this.plan, glow = .5 + .5 * Math.sin(t * 4), linked = new Set(links.map(l => l.o))
+    const band = (c, fill) => { g.fillStyle = fill; g.fillRect((c.x - CRANK_REACH) * 16, c.y0 * 32, (CRANK_REACH * 2 + 1) * 16, (c.y1 - c.y0 + 1) * 32) }
+    if (bands) { for (const c of sim.cranks) { band(c, '#ffd2571c'); this.box(g, c.x * 16, c.y0 * 32, 16, (c.y1 - c.y0 + 1) * 32, '#ffd257', t) } return }
+    if (crank) {
+      band(crank, '#ffd25722')
+      for (const x of [crank.x - CRANK_REACH, crank.x + CRANK_REACH + 1]) { g.fillStyle = '#ffd25799'; g.fillRect(x * 16 - 1, crank.y0 * 32, 1, (crank.y1 - crank.y0 + 1) * 32) }
+    }
+    const done = new Set()
+    for (const s of slots) {
+      const key = s.y * W + s.x
+      if (done.has(key) || !see(s.x, s.y, 1, 1)) continue
+      done.add(key)
+      g.fillStyle = `rgba(140,240,122,${.2 + .2 * glow})`; g.fillRect(s.x * 16 + 1, s.y * 32 + 1, 14, 30)
+      g.fillStyle = `rgba(190,255,170,${.45 + .4 * glow})`; g.fillRect(s.x * 16 + 6, s.y * 32 + 4, 4, 24); g.fillRect(s.x * 16 + 4, s.y * 32 + 13, 8, 6)
+    }
+    for (const r of sim.rooms.values()) {
+      const k = ROOMS[r.type]
+      if (!k.gen && !k.power || !see(r.x, r.y, r.w, r.h)) continue
+      const X = r.x * 16, Y = (r.y - r.h + 1) * 32, H = r.h * 32
+      if (linked.has(r)) { g.fillStyle = `rgba(255,210,87,${.12 + .12 * glow})`; g.fillRect(X, Y, r.w * 16, H); this.box(g, X, Y, r.w * 16, H, '#ffe27a', t) }
+      else if (r.net < 0) this.box(g, X, Y, r.w * 16, H, '#ff7a62', t)
+    }
+    // A drive rod runs along the shared level, with a gear where it meets the other end.
+    for (const l of links) {
+      const a = crank.x * 16 + 8, b = (crank.x < l.x0 ? l.x0 : l.x1) * 16 + (l.kind === 'crank' ? crank.x < l.x0 ? 8 : -8 : 0), y = l.y * 32 + 16
+      const c = l.kind === 'gen' ? '#8cf07a' : l.kind === 'crank' ? '#ffffff' : '#ffd257'
+      g.fillStyle = '#241d1c'; g.fillRect(Math.min(a, b), y - 2, Math.abs(b - a), 5)
+      g.strokeStyle = c; g.lineWidth = 3; g.setLineDash([6, 3]); g.lineDashOffset = (l.kind === 'gen' ? 1 : -1) * t * 20
+      g.beginPath(); g.moveTo(a, y + .5); g.lineTo(b, y + .5); g.stroke(); g.setLineDash([])
+      g.fillStyle = '#241d1c'; g.fillRect(b - 9, y - 8, 18, 17); g.fillStyle = c; g.fillRect(b - 8, y - 7, 16, 15); g.drawImage(gearArt(), b - 7, y - 7)
+    }
+  }
   drawGhost(g, sim, t) {
     const o = this.ghost, c = o.ok ? '#8cf07a' : '#ff7a62'
     if (o.shaft) {
@@ -446,7 +481,6 @@ export class View {
       if (o.id === 'stairs') for (let y = o.y0; y < o.y1; y++) drawFlight(g, o.x * 16, y * 32, y % 2)
       if (o.id === 'lift' || o.id === 'deep') drawCar(g, o.id, o.x * 16, o.y0 * 32)
       g.globalAlpha = 1
-      if (o.id === 'crank') { g.fillStyle = '#ffd25718'; g.fillRect((o.x - CRANK_REACH) * 16, o.y0 * 32, (CRANK_REACH * 2 + 1) * 16, (o.y1 - o.y0 + 1) * 32) }
       this.box(g, o.x * 16, o.y0 * 32, o.w * 16, (o.y1 - o.y0 + 1) * 32, c, t)
       for (const y of [o.y0 * 32 - 9, (o.y1 + 1) * 32 + 1]) { g.fillStyle = '#241d1c'; g.fillRect(o.x * 16 + o.w * 8 - 9, y, 18, 8); g.fillStyle = c; g.fillRect(o.x * 16 + o.w * 8 - 8, y + 1, 16, 6); g.fillStyle = '#241d1c'; g.fillRect(o.x * 16 + o.w * 8 - 4, y + 2, 8, 1); g.fillRect(o.x * 16 + o.w * 8 - 4, y + 5, 8, 1) }
       return

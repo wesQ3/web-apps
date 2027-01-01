@@ -42,6 +42,48 @@ const run = (s, secs) => { for (let t = 0; t < secs; t += 1 / 20) s.step(1 / 20)
   s.buildShaft('crank', 10, 4, 9); s.build('brewery', 5, 8) ; run(s, 10)
   ok(s.shafts.size === 3 && [...s.shafts.values()][2].net === [...s.shafts.values()][1].net, 'nearby crankshafts share a drive train')
 }
+{ // planning crankshafts
+  let engines = 0, joined = 0, wheels = 0, turned = 0, odd = 0, shafts = 0, useful = 0
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = new Sim({ seed }); s.money = 1e7; s.rank = 6
+    s.build('windmill', 20, 0); s.buildShaft('stairs', 30, 0, 4); s.build('brewery', 24, 3)
+    const ale = [...s.rooms.values()].find(r => r.type === 'brewery')
+    const mill = [...s.rooms.values()].find(r => r.type === 'windmill'), q = s.planCrank(mill)
+    if (!q || !s.buildShaft('crank', q.x, q.y0, q.y1).ok || q.y1 < 3) { odd++; continue }
+    for (let y = 4; y < 60; y += 15) { const x = [...Array(W).keys()].find(x => s.checkShaft('lift', x, Math.max(0, y - 4), Math.min(60, y + 11)).ok); if (x !== undefined) s.buildShaft('lift', x, Math.max(0, y - 4), Math.min(60, y + 11)) }
+    for (const [id, ys] of [['wheel', [s.river.y]], ['magma', [47, 48, 51]]]) for (const y of ys) {
+      const x = [...Array(W).keys()].find(x => s.check(id, x, y).ok && !s.check(id, x, y).warn?.startsWith('Too far'))
+      if (x === undefined) continue
+      const r = s.build(id, x, y).room; for (const o of s.rooms.values()) o.build = 0; s.runPower(); id === 'magma' ? engines++ : wheels++
+      if (id === 'magma') for (let i = 0; i < 4 && (r.net < 0 || !s.nets[r.net].demand); i++) { const p = s.planCrank(r); if (!p || !s.buildShaft('crank', p.x, p.y0, p.y1).ok) break; shafts++ }
+      if (id === 'magma') { if (r.net >= 0) joined++; if (s.powered(s.rooms.get(ale.id)) > 0 && s.nets[r.net]?.demand) useful++; continue }
+      const before = JSON.stringify([...s.rooms.values()].map(o => o.net)), p = s.planCrank(r)
+      if (!p) { if (r.net < 0) odd++; continue }
+      const t = s.tryCrank(p.x, p.y0, p.y1)
+      if (JSON.stringify([...s.rooms.values()].map(o => o.net)) !== before || !t.links.some(l => l.o === r)) odd++
+      if (!s.crankSpots(r).every(c => s.crankLinks(c.x, c.y, c.y).some(l => l.o === r))) odd++
+      if (!s.buildShaft('crank', p.x, p.y0, p.y1).ok) { odd++; continue }
+      if (r.net >= 0) turned++
+    }
+  }
+  ok(engines > 20 && joined === engines, `a suggested crankshaft always reaches a Magma Engine (${joined} of ${engines})`)
+  ok(useful === engines && shafts < engines * 2, `and following the suggestions puts its power to use (${useful} of ${engines}, with ${shafts} shafts)`)
+  ok(wheels > 10 && turned === wheels && !odd, `and a Water Wheel (${turned} of ${wheels}), without disturbing anything else (${odd})`)
+}
+{ // crankshafts end to end
+  const s = new Sim({ seed: 7 }); s.money = 1e6
+  s.buildShaft('stairs', 30, 0, 4); s.buildShaft('crank', 20, 0, 2); s.buildShaft('crank', 20, 3, 5); s.buildShaft('crank', 21, 7, 9, true)
+  const [a, b, c] = s.cranks; ok(a.net === b.net && c.net !== b.net, 'crankshafts end to end turn together, and ones that only come close do not')
+}
+{ // repairs
+  const s = new Sim({ seed: 7 }); s.money = 1e6
+  s.buildShaft('stairs', 30, 0, 4); for (const y of [2, 3, 4]) s.build('dorm', 24, y)
+  const l = [...s.rooms.values()]; run(s, 10); l.forEach(r => r.broken = 1)
+  ok(s.repairable().list.length === 3 && s.repairable().cost === 3 * s.repairCost(l[0]), 'every wrecked room can be repaired at once')
+  s.money = s.repairCost(l[0]) * 2 + 1
+  const q = s.repairable(l[2]); ok(q.all === 3 && q.list.length === 2 && q.list[0] === l[2], 'or as many as the treasury allows, this one first')
+  q.list.forEach(r => s.repair(r)); ok(s.money === 1 && l.filter(r => r.broken).length === 1, 'and the price is right')
+}
 { // a deep lift only stops at Great Halls
   const s = new Sim({ seed: 7 }); s.money = 1e6; s.rank = 6
   const x = [...Array(W).keys()].find(x => s.checkShaft('deep', x, 0, 44).ok)

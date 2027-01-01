@@ -145,11 +145,11 @@ function openTab(id) { cancel(); picked = null; view.focus = null; $('#sheet').h
 function refresh() { tabs(); cards(); placing(); inspect() }
 
 // ---------- placing things ----------
-function choose(id) {
+function choose(id, room) {
   const i = items[id]
   if (i.rank > sim.rank) { toast(`${i.name}: ${i.text} Unlocks at ${RANKS[i.rank].name}.`); return }
-  tool = { id, x: 0, y: 1, i }
-  if (i.shaft) { tool.len = i.start - 1; suggestShaft() } else suggest(view.x / 16, view.y / 32)
+  tool = { id, x: 0, y: 1, i, room: room?.id }
+  if (i.shaft) { tool.len = i.start - 1; suggestShaft(room) } else suggest(view.x / 16, view.y / 32)
   sound('tap'); refresh(); showGhost()
 }
 // Offer the legal spot nearest to where the player is looking.
@@ -172,13 +172,47 @@ function suggest(cx, cy) {
   if (best) Object.assign(tool, best)
   else { tool.x = Math.max(0, Math.min(W - i.w, Math.round(cx - i.w / 2))); tool.y = surface ? 0 : Math.max(1, Math.round(cy)) }
 }
-function suggestShaft() {
-  // A crankshaft is most use beside something that turns it.
-  const mill = tool.id === 'crank' && [...sim.rooms.values()].find(r => ROOMS[r.type].gen && r.net < 0)
-  const at = mill ? mill.x + mill.w : Math.round(view.x / 16)
+function suggestShaft(room) {
+  // A crankshaft is most use beside something that turns it, or failing that something it could turn.
+  if (tool.id === 'crank') {
+    const far = ({ r, rank }) => rank * 1000 + Math.hypot(r.x + r.w / 2 - view.x / 16, (r.y - view.y / 32) * 2)
+    for (const r of room ? [room] : sim.unpowered().sort((a, b) => far(a) - far(b)).slice(0, 12).map(o => o.r)) if (crankFor(r)) return
+  }
+  const at = Math.round(view.x / 16)
   // Keep the front gate in view: its arch takes the tiles either side of GATE.
   for (let r = 0; r < W; r++) for (const x of [at + r, at - r]) if ((x + tool.i.w <= GATE - 1 || x >= GATE + 7) && sim.checkShaft(tool.id, x, 0, tool.len).ok) { tool.x = x; tool.y = 0; return }
   tool.x = GATE; tool.y = 0
+}
+// Aim the crankshaft tool at a room. False if none could ever reach it.
+function crankFor(r, x) {
+  const p = sim.planCrank(r, x)
+  if (p) { tool.x = p.x; tool.y = p.y0; tool.len = p.y1 - p.y0 }
+  return !!p
+}
+const listed = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]
+// "Magma Engine, 3 rooms, 1 lift and 1 other crankshaft"
+function reaches(links) {
+  const of = k => links.filter(l => l.kind === k), out = [], uses = of('use'), names = {}
+  for (const l of of('gen')) { const n = ROOMS[l.o.type].name; names[n] = (names[n] || 0) + 1 }
+  for (const [n, c] of Object.entries(names)) out.push(c > 1 ? `${c} ${n}s` : n)
+  if (uses.length) out.push(uses.length > 2 ? `${uses.length} rooms` : listed(uses.map(l => ROOMS[l.o.type].name)))
+  for (const [k, n] of [['lift', 'lift'], ['crank', 'other crankshaft']]) { const c = of(k).length; if (c) out.push(`${c} ${n}${c > 1 ? 's' : ''}`) }
+  return listed(out)
+}
+// What the map should show about power: where crankshafts could go, and what the one in hand touches.
+function powerPlan(rooms, crank, links = []) {
+  return { slots: rooms.flatMap(r => sim.crankSpots(r)), links, crank }
+}
+function crankNote(g) {
+  // Started from one building, show only the spaces that reach it.
+  const one = sim.rooms.get(tool.room), loose = one && one.net < 0 ? [one] : sim.loose(), t = sim.tryCrank(g.x, g.y0, g.y1), spots = loose.some(r => sim.crankSpots(r).length)
+  view.plan = powerPlan(loose, { x: g.x, y0: g.y0, y1: g.y1 }, t.links)
+  if (g.why) return `<p class="bad">${g.why}</p>`
+  const what = reaches(t.links)
+  if (!what) return `<p class="warn">Reaches nothing that makes or uses power.${spots ? ' Tap a green space instead.' : ''}</p>`
+  if (!t.supply) return `<p class="warn">Reaches ${what}, but nothing that turns it yet.</p>`
+  if (!t.demand) return `<p class="warn">Reaches ${what}. Nothing here uses its power yet, so carry it on with another crankshaft.</p>`
+  return `<p class="${t.demand > t.supply ? 'warn' : 'good'}">Reaches ${what}. Makes ${Math.round(t.supply)} power, uses ${Math.round(t.demand)}.</p>`
 }
 function aim() {
   if (!tool) return null
@@ -198,14 +232,15 @@ function placing() {
   const el = $('#placing')
   el.hidden = !tool
   $('#tabs').hidden = !!tool
-  view.ghost = aim()
+  view.ghost = aim(); view.plan = null
   if (!tool) return
   const g = view.ghost, i = tool.i
-  const note = g.why ? `<p class="bad">${g.why}</p>` : g.warn ? `<p class="warn">${g.warn}</p>` : `<p>${tool.told ? 'Tap the map to move it.' : i.text}</p>`
+  if (i.power && !i.shaft || i.gen) view.plan = { slots: [], links: [], bands: true }
+  const note = tool.id === 'crank' ? crankNote(g) : g.why ? `<p class="bad">${g.why}</p>` : g.warn ? `<p class="warn">${g.warn}</p>` : `<p>${tool.told ? 'Tap the map to move it.' : i.text}</p>`
   set(el, `<div><h2>${i.name}${i.shaft ? ` · levels ${g.y0}–${g.y1}` : g.y ? ` · level ${g.y}` : ''}</h2>${note}</div><div class="row">${i.shaft ? '<button class="btn" data-do="shorter" aria-label="Shorter">−</button><button class="btn" data-do="longer" aria-label="Longer">+</button>' : ''}</div>
     <div class="row"><button class="btn" data-do="cancel">Done</button></div><div class="row"><button class="btn gold" data-do="build" ${g.ok ? '' : 'disabled'}>Dig · ${money(g.cost || 0)}</button></div>`)
 }
-function cancel() { tool = null; if (view) view.ghost = null }
+function cancel() { tool = null; if (view) view.ghost = view.plan = null }
 function commit() {
   const g = aim()
   if (!g?.ok) { sound('no'); placing(); return }
@@ -253,6 +288,7 @@ const peopleRow = ids => { const l = ids.map(i => sim.dwarves.find(d => d.id ===
 function inspect() {
   const el = $('#sheet')
   el.hidden = !picked || !!tool
+  if (!tool) view.plan = null
   if (el.hidden) return
   const close = '<button class="close" data-do="close" aria-label="Close">×</button>'
   const gone = () => { picked = null; view.focus = null; el.hidden = true }
@@ -277,7 +313,8 @@ function inspect() {
   if (s) {
     const k = SHAFTS[s.kind], p = Math.round(sim.powered(s) * 100)
     const riding = s.cars.reduce((n, c) => n + c.pax.length, 0), line = Object.values(s.q).reduce((n, q) => n + q.up.length + q.down.length, 0)
-    const net = sim.nets[s.net]
+    const net = sim.nets[s.net], links = s.kind === 'crank' ? sim.crankLinks(s.x, s.y0, s.y1, s) : []
+    if (s.kind === 'crank') view.plan = powerPlan([], s, links)
     let body = ''
     if (s.cars.length) {
       const up = sim.checkShaft(s.kind, s.x, s.y0 - 1, s.y1, s), down = sim.checkShaft(s.kind, s.x, s.y0, s.y1 + 1, s)
@@ -289,7 +326,7 @@ function inspect() {
         ${s.kind === 'lift' ? `<p style="margin-top:10px">Tap a level to skip it.</p><div class="stops">${Array.from({ length: s.y1 - s.y0 + 1 }, (_, i) => s.y0 + i).map(y => `<button data-stop="${y}" class="${s.skip.includes(y) ? '' : 'on'}">${y || 'Gate'}</button>`).join('')}</div>` : ''}`
     } else {
       const up = sim.checkShaft(s.kind, s.x, s.y0 - 1, s.y1, s), down = sim.checkShaft(s.kind, s.x, s.y0, s.y1 + 1, s)
-      body = `${s.kind === 'crank' ? `<div class="facts">${fact('Supply', Math.round(net?.supply || 0))}${fact('Demand', Math.round(net?.demand || 0))}</div>${net?.supply ? net.ratio < 1 ? '<p class="bad">Overloaded. Everything on this drive train runs slow.</p>' : '' : '<p class="bad">Nothing is turning it. Put a Windmill, Water Wheel or Magma Engine within 14 tiles.</p>'}` : ''}
+      body = `${s.kind === 'crank' ? `<div class="facts">${fact('Supply', Math.round(net?.supply || 0))}${fact('Demand', Math.round(net?.demand || 0))}</div>${net?.supply ? net.ratio < 1 ? '<p class="bad">Overloaded. Everything on this drive train runs slow.</p>' : '' : '<p class="bad">Nothing is turning it. Put a Windmill, Water Wheel or Magma Engine within 14 tiles.</p>'}<p>${links.length ? `Reaches ${reaches(links)}.` : 'Reaches nothing that uses power.'}</p>` : ''}
         <div class="acts"><button class="btn small" data-do="up" ${up.ok ? '' : 'disabled'}>Extend up${up.ok ? ' · ' + money(up.cost) : ''}</button><button class="btn small" data-do="down" ${down.ok ? '' : 'disabled'}>Extend down${down.ok ? ' · ' + money(down.cost) : ''}</button></div>`
     }
     return set(el, `${close}<div class="top"><img class="px" src="${thumb(s.kind)}" alt=""><div><h2>${k.name} · levels ${s.y0}–${s.y1}</h2><p>${k.text}</p></div></div>${body}<div class="acts">${scrap(s)}</div>`)
@@ -297,6 +334,9 @@ function inspect() {
   const r = sim.rooms.get(picked.id)
   if (!r) return gone()
   const k = ROOMS[r.type], f = []
+  const unlinked = (k.power || k.gen) && r.net < 0, spots = unlinked ? sim.crankSpots(r) : []
+  if (unlinked) view.plan = powerPlan([r])
+  const fix = r.broken ? sim.repairable(r) : null
   let v = null
   if (r.build > 0) f.push(fact('Status', 'digging'))
   if (k.beds) { f.push(fact('Residents', `${r.tenants.length}/${k.beds}`), fact('Rent', money(k.rent * [.7, 1, 1.35][r.rent]) + ' each a day')); if (r.tenants.length) v = r.eval }
@@ -308,12 +348,12 @@ function inspect() {
   if (k.eat) f.push(fact(`${k.eat[0].toUpperCase() + k.eat.slice(1)} in store`, Math.floor(sim.stock[k.eat])))
   if (k.power) f.push(fact('Power', `${Math.round(sim.powered(r) * 100)}%`))
   if (k.gen) f.push(fact('Output', Math.round(r.out || 0)))
-  const woe = r.fire > 0 ? 'It is on fire!' : r.broken ? 'Wrecked. Repair it to reopen.' : r.cut ? 'Dwarves cannot reach this. Join it to stairs or a lift.' : r.vermin ? 'Rats! Send a Chamber Crew.' : r.dirty ? 'Waiting to be cleaned by a Chamber Crew.' : k.power && r.net < 0 ? 'No crankshaft within 14 tiles on this level.' : k.power && sim.powered(r) < .35 ? 'Not enough power on this drive train.' : k.gen && r.net < 0 ? 'No crankshaft nearby, so its power goes nowhere.' : k.jobs && !r.staff.length && r.build <= 0 ? 'No workers yet. Add homes to attract more dwarves.' : r.idle === 'supplies' ? `Out of ${k.use[0]}.` : r.idle === 'full' ? 'The stockpile is full.' : r.loud ? 'Noisy neighbours are spoiling everyone\'s sleep.' : ''
+  const woe = r.fire > 0 ? 'It is on fire!' : r.broken ? 'Wrecked. Repair it to reopen.' : r.cut ? 'Dwarves cannot reach this. Join it to stairs or a lift.' : r.vermin ? 'Rats! Send a Chamber Crew.' : r.dirty ? 'Waiting to be cleaned by a Chamber Crew.' : k.power && r.net < 0 ? `No crankshaft within 14 tiles on this level.${spots.length ? ' One in any green space would reach it.' : ''}` : k.power && sim.powered(r) < .35 ? 'Not enough power on this drive train.' : k.gen && r.net < 0 ? spots.length ? 'No crankshaft nearby, so its power goes nowhere. One in any green space would reach it.' : 'Too far out for any crankshaft to reach, so its power goes nowhere.' : k.jobs && !r.staff.length && r.build <= 0 ? 'No workers yet. Add homes to attract more dwarves.' : r.idle === 'supplies' ? `Out of ${k.use[0]}.` : r.idle === 'full' ? 'The stockpile is full.' : r.loud ? 'Noisy neighbours are spoiling everyone\'s sleep.' : ''
   set(el, `${close}<div class="top"><img class="px" src="${thumb(r.type)}" alt=""><div><h2>${r.type === 'wonder' ? WONDERS[r.kind].name : k.name}${r.y ? ` · level ${r.y}` : ''}</h2>${woe ? `<p class="bad">${woe}</p>` : `<p>${k.text}</p>`}</div></div>
     ${f.length ? `<div class="facts">${f.join('')}</div>` : ''}${v !== null ? bar(v) : ''}${peopleRow([...r.tenants, ...r.staff])}
     ${r.play ? `<p style="margin-top:8px">Now showing: <b style="color:var(--text)">${esc(r.play.title)}</b>. ${sim.freshness(r) > .9 ? 'The crowds love it.' : sim.freshness(r) > .55 ? 'Audiences are thinning.' : 'Everyone has seen it.'}</p><div class="acts"><button class="btn small gold" data-do="play" ${sim.money < 900 ? 'disabled' : ''}>Commission a new play · ${money(900)}</button></div>` : ''}
     ${k.beds || k.guests || k.price ? `<div class="acts"><label>${k.beds ? 'Rent' : 'Prices'}</label>${['Low', 'Fair', 'High'].map((n, i) => `<button class="btn small ${r.rent === i ? 'sel' : ''}" data-rent="${i}">${n}</button>`).join('')}</div>` : ''}
-    <div class="acts">${r.broken ? `<button class="btn small gold" data-do="repair">Repair · ${money(sim.repairCost(r))}</button>` : ''}${sim.wedding?.stage === 'waiting' && sim.canHost(r) ? '<button class="btn small gold" data-do="wedding">Plan a wedding</button>' : ''}${r.type === 'wonder' ? '' : scrap(r)}</div>`)
+    <div class="acts">${r.broken ? `<button class="btn small gold" data-do="repair" ${fix.list.length ? '' : 'disabled'}>Repair · ${money(sim.repairCost(r))}</button>${fix.all > 1 ? `<button class="btn small gold" data-do="repair-all" ${fix.list.length > 1 ? '' : 'disabled'}>${fix.list.length > 1 && fix.list.length < fix.all ? `Repair ${fix.list.length} of ${fix.all}` : `Repair all ${fix.all}`}${fix.list.length > 1 ? ` · ${money(fix.cost)}` : ''}</button>` : ''}` : ''}${spots.length ? '<button class="btn small gold" data-do="crank">Place a crankshaft</button>' : ''}${sim.wedding?.stage === 'waiting' && sim.canHost(r) ? '<button class="btn small gold" data-do="wedding">Plan a wedding</button>' : ''}${r.type === 'wonder' ? '' : scrap(r)}</div>`)
 }
 
 // ---------- the ledger ----------
@@ -446,6 +486,12 @@ function tap(cx, cy) {
   const p = view.world(cx, cy)
   if (!tool) return pick(p.x, p.y)
   const i = tool.i, y = Math.floor(p.y / 32)
+  if (tool.id === 'crank') {
+    // Tapping a building, or a green space beside it, aims a shaft that connects it.
+    const x = Math.floor(p.x / 16), hit = y >= 0 && y <= D && x >= 0 && x < W && sim.rooms.get(sim.occ[y * W + x]), r = hit && (ROOMS[hit.type].gen || ROOMS[hit.type].power) ? hit : null
+    const near = r || (sim.rooms.get(tool.room)?.net < 0 ? [sim.rooms.get(tool.room)] : sim.loose()).sort((a, b) => !!ROOMS[b.type].gen - !!ROOMS[a.type].gen).find(o => sim.crankSpots(o).some(s => s.x === x && s.y === y))
+    if (near && crankFor(near, r ? undefined : x)) { if (r) tool.room = r.id; sound('tap'); placing(); return showGhost() }
+  }
   if (i.shaft) { tool.x = Math.max(0, Math.min(W - i.w, Math.round(p.x / 16 - i.w / 2))); tool.y = Math.max(0, Math.min(D - tool.len, y)) }
   else {
     const x0 = Math.max(0, Math.min(W - i.w, Math.round(p.x / 16 - i.w / 2)))
@@ -482,6 +528,13 @@ $('#dock').addEventListener('click', e => {
     play() { const q = sim.newPlay(r); if (q.ok) sound('rank') },
     wedding: planWedding,
     follow() { view.focus.follow = !view.focus.follow }, repair() { if (sim.repair(r).ok) sound('done') },
+    'repair-all'() {
+      const q = sim.repairable(r), n = q.list.filter(o => sim.repair(o).ok).length
+      if (!n) return
+      sound('done'); view.float(`−${money(q.cost)}`, r.x + r.w / 2, r.y, '#ffb09a')
+      toast(n < q.all ? `Repaired ${n} of ${q.all} rooms. There is not enough ☼ for the rest.` : `Repaired all ${n} rooms.`, 'good')
+    },
+    crank() { picked = null; view.focus = null; choose('crank', r) },
     'open-wonder'() { const w = picked.wonder, q = sim.build('wonder', w.x, w.y); if (q.ok) { select({ id: q.room.id }); sound('rank') } },
     scrap() { const el = $('#sheet'), o = s || r; if (el.dataset.sure === String(o.id)) { sim.demolish(o); sound('smash'); select(null) } else el.dataset.sure = String(o.id) },
   }[d.do]
