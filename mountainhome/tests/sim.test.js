@@ -80,6 +80,8 @@ const run = (s, secs) => { for (let t = 0; t < secs; t += 1 / 20) s.step(1 / 20)
   const clear = y => [...Array(20).keys()].every(i => s.softRock(24 + i, y)), y = [2, 3, 4].find(clear)
   for (const w of [1, 2, 3, 9]) {
     const t = new Sim({ seed: 7 }); t.money = 1e6; t.buildShaft('stairs', 30, 0, 4, true); t.build('dorm', 26, y, true); t.buildShaft('stairs', 32 + w, 0, 4, true)
+    for (let i = 32; i < 32 + w; i++) t.dug[y * W + i] = 0   // an older colony, with its gaps still in
+    t.rebuild()
     const near = t.seg[y * W + 27], far = () => t.seg[y * W + 32 + w]
     const g = t.gaps().find(g => g.y === y), c = t.check('corridor', 32 + (w >> 1), y), m = t.money
     ok(near !== far() && g?.w === w && c.ok && c.gap && c.w === w && c.cost === 8 * w, `a gap of ${w} can be opened`)
@@ -88,6 +90,27 @@ const run = (s, secs) => { for (let t = 0; t < secs; t += 1 / 20) s.step(1 / 20)
   s.buildShaft('stairs', 30, 0, 4, true)
   const c = s.check('corridor', 38, y); ok(c.ok && !c.gap && c.x === 32 && c.w === 7, 'past the last tunnel it digs as far as you point')
   ok(!s.check('corridor', 30, y).ok && !s.check('corridor', 38, 9).ok, 'but not where it is open already, or where nobody can get to')
+}
+{ // new rooms and shafts open small gaps beside them
+  const y = 3, same = (t, a, b) => t.seg[y * W + a] === t.seg[y * W + b]
+  const fresh = () => { const t = new Sim({ seed: 7 }); t.money = 1e6; t.wonders = []; t.buildShaft('stairs', 30, 0, 4, true); return t }
+  for (const w of [1, 3, 4]) for (const left of [true, false]) {   // the gap on the far side from the way in
+    const t = fresh(), x = left ? 32 : 26, far = left ? 36 + w : 24 - w; t.buildShaft('stairs', far, 0, 4, true); for (let i = Math.min(far + 2, 32); i < Math.max(far, 30); i++) if (i < 30 || i > 31) t.dug[y * W + i] = 0
+    t.rebuild(); const c = t.check('dorm', x, y), m = t.money; t.build('dorm', x, y)
+    ok(c.ok && m - t.money === c.cost && c.cost === 600 + 8 * (4 + (w < 4 ? w : 0)) && same(t, x, far) === w < 4, `a room ${w < 4 ? 'opens' : 'leaves'} a gap of ${w} on its ${left ? 'right' : 'left'}, and the price says so`)
+  }
+  const t = fresh(); t.buildShaft('stairs', 39, 0, 4, true); for (let i = 32; i < 39; i++) t.dug[y * W + i] = 0; t.rebuild(); t.money = 640
+  const c = t.check('dorm', 32, y); ok(c.ok && c.cost === 632 && c.warn && !c.joins.length, 'but it never stops a poor colony affording the room')
+  const u = fresh(); for (const l of [2, 3, 4]) u.build('dorm', 32, l); const q = u.checkShaft('lift', 38, 0, 5), m = u.money; u.buildShaft('lift', 38, 0, 5)
+  ok(q.joins.length === 3 && m - u.money === q.cost && [2, 3, 4].every(l => u.seg[l * W + 33] === u.seg[l * W + 38]), 'a lift opens onto the rooms close by on every level')
+  const e = fresh(); e.build('dorm', 32, 4); const k = e.buildShaft('lift', 38, 0, 3).shaft, n = e.money, z = e.extendShaft(k, 0, 4); ok(z.ok && n - e.money === z.cost && e.seg[4 * W + 33] === e.seg[4 * W + 38], 'and so does one that is made longer')
+  const v = fresh(); v.build('dorm', 32, y); const p = v.checkShaft('crank', 38, 0, 4); ok(!p.joins.length, 'a crankshaft beside one room digs nothing extra')
+  v.buildShaft('stairs', 41, 0, 4, true); for (let l = 1; l < 5; l++) for (let i = 36; i < 41; i++) v.dug[l * W + i] = 0; v.rebuild(); v.buildShaft('crank', 38, 0, 4); ok(same(v, 33, 41), 'but one between two joins them')
+  const h = fresh(); h.build('dorm', 32, y); h.buildShaft('crank', 38, 0, 4); ok(!h.gaps().length && h.check('corridor', 37, y).n === 2 && !h.check('corridor', 37, y).gap, 'rock beside a bare shaft is not a gap')
+  h.buildShaft('stairs', 41, 0, 4, true); for (const i of [39, 40]) h.dug[y * W + i] = 0; h.rebuild()
+  const f = h.gaps().find(g => g.y === y), b0 = h.money; h.build('corridor', 37, y); ok(f.x === 36 && f.w === 5 && f.wide === 2 && b0 - h.money === 32 && same(h, 33, 41), 'unless there is something beyond it, and then it opens both sides')
+  const o = fresh(); o.build('dorm', 32, 2); o.build('dorm', 32, 3); o.buildShaft('stairs', 38, 0, 4, true); for (const l of [2, 3]) for (const i of [36, 37]) o.dug[l * W + i] = 0; o.rebuild()
+  const all = o.openable(), b = o.money; o.openGaps(); ok(all.all === 2 && all.cost === 32 && b - o.money === 32 && !o.openable().all && o.gaps().length === 2, 'older small gaps can all be opened at once, and wide ones are left alone')
 }
 for (const kind of ['crank', 'lift', 'stairs', 'deep']) { // nothing that goes up and down stops anyone walking past
   const s = new Sim({ seed: 7 }); s.money = 1e6; s.rank = 6

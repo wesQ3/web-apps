@@ -167,7 +167,7 @@ function suggest(cx, cy) {
       const c = sim.check(tool.id, x, y)
       const fits = c.ok || c.why === 'Not enough ☼'
       if (!fits) continue
-      const s = far + (c.corridor ? (c.corridor[1] - c.corridor[0]) * 1.5 : 0) + (c.warn ? 25 : 0)
+      const s = far + (c.joins || []).reduce((n, j) => n + j.x1 - j.x0, 0) + (c.warn ? 25 : 0)
       if (s < score) { score = s; best = { x, y } }
     }
   }
@@ -179,14 +179,20 @@ function suggest(cx, cy) {
 function suggestGap(cx, cy) {
   let best = null, score = Infinity
   const offer = (x, y, w, mid) => { const s = Math.abs(mid - cx) + Math.abs(y - cy) * 3 + w; if (s < score) { score = s; best = { x, y } } }
-  for (const g of sim.gaps()) for (let x = g.x; x < g.x + g.w; x++) if (!sim.wonderAt(x, g.y)) { offer(x, g.y, g.w, g.x + g.w / 2); break }
+  for (const g of sim.gaps()) for (let x = g.x; x < g.x + g.w; x++) if (!sim.wonderAt(x, g.y) && !sim.dug[g.y * W + x]) { offer(x, g.y, g.w, g.x + g.w / 2); break }
   if (!best) for (let y = 1; y <= D; y++) if (sim.levelOpen(y)) for (let x = 0; x < W; x++) { const c = sim.check('corridor', x, y); if (c.w === 4 && c.cost) offer(x, y, 4, x) }
   Object.assign(tool, best || { x: Math.max(0, Math.min(W - 1, Math.round(cx))), y: Math.max(1, Math.round(cy)) })
+}
+const tiles = n => `${n} ${n === 1 ? 'tile' : 'tiles'}`
+function joined(g) { const n = (g.joins || []).reduce((n, j) => n + j.x1 - j.x0, 0); return n ? ` Includes ${tiles(n)} of corridor.` : '' }
+function openAll() {
+  const q = sim.openable(), n = q.list.length
+  return q.all > 1 && n ? `<button class="btn small" style="margin-top:8px" data-do="open-all">${n < q.all ? `Open ${n} of ${q.all} small gaps` : `Open all ${n} small gaps`} · ${money(q.cost)}</button>` : ''
 }
 function corridorNote(g) {
   view.plan = { slots: [], links: [], gaps: sim.gaps() }
   if (g.why) return `<p class="bad">${g.why}</p>`
-  const n = `${g.w} ${g.w === 1 ? 'tile' : 'tiles'}`
+  const n = tiles(g.n)
   return g.gap ? `<p class="good">Opens this gap of ${n}, so dwarves can walk straight through.</p>` : `<p>Digs ${n} on from the tunnel. Tap further along to go further.</p>`
 }
 function suggestShaft(room) {
@@ -254,8 +260,8 @@ function placing() {
   if (!tool) return
   const g = view.ghost, i = tool.i
   if (i.power && !i.shaft || i.gen) view.plan = { slots: [], links: [], bands: true }
-  const note = tool.id === 'crank' ? crankNote(g) : tool.id === 'corridor' ? corridorNote(g) : g.why ? `<p class="bad">${g.why}</p>` : g.warn ? `<p class="warn">${g.warn}</p>` : `<p>${tool.told ? 'Tap the map to move it.' : i.text}</p>`
-  set(el, `<div><h2>${i.name}${i.shaft ? ` · levels ${g.y0}–${g.y1}` : g.y ? ` · level ${g.y}` : ''}</h2>${note}</div><div class="row">${i.shaft ? '<button class="btn" data-do="shorter" aria-label="Shorter">−</button><button class="btn" data-do="longer" aria-label="Longer">+</button>' : ''}</div>
+  const note = tool.id === 'crank' ? crankNote(g) : tool.id === 'corridor' ? corridorNote(g) : g.why ? `<p class="bad">${g.why}</p>` : g.warn ? `<p class="warn">${g.warn}</p>` : `<p>${tool.told ? 'Tap the map to move it.' : i.text}${joined(g)}</p>`
+  set(el, `<div><h2>${i.name}${i.shaft ? ` · levels ${g.y0}–${g.y1}` : g.y ? ` · level ${g.y}` : ''}</h2>${note}${tool.id === 'corridor' ? openAll() : ''}</div><div class="row">${i.shaft ? '<button class="btn" data-do="shorter" aria-label="Shorter">−</button><button class="btn" data-do="longer" aria-label="Longer">+</button>' : ''}</div>
     <div class="row"><button class="btn" data-do="cancel">Done</button></div><div class="row"><button class="btn gold" data-do="build" ${g.ok ? '' : 'disabled'}>Dig · ${money(g.cost || 0)}</button></div>`)
 }
 function cancel() { tool = null; if (view) view.ghost = view.plan = null }
@@ -553,6 +559,13 @@ $('#dock').addEventListener('click', e => {
       sound('done'); view.float(`−${money(q.cost)}`, r.x + r.w / 2, r.y, '#ffb09a')
       toast(n < q.all ? `Repaired ${n} of ${q.all} rooms. There is not enough ☼ for the rest.` : `Repaired all ${n} rooms.`, 'good')
     },
+    'open-all'() {
+      const q = sim.openGaps()
+      if (!q.list.length) return
+      sound('dig'); view.float(`−${money(q.cost)}`, view.ghost.x, view.ghost.y, '#ffb09a')
+      toast(q.list.length < q.all ? `Opened ${q.list.length} of ${q.all} small gaps. There is not enough ☼ for the rest.` : `Opened all ${q.all} small gaps.`, 'good')
+      suggest(tool.x, tool.y); goals()
+    },
     crank() { picked = null; view.focus = null; choose('crank', r) },
     'open-wonder'() { const w = picked.wonder, q = sim.build('wonder', w.x, w.y); if (q.ok) { select({ id: q.room.id }); sound('rank') } },
     scrap() { const el = $('#sheet'), o = s || r; if (el.dataset.sure === String(o.id)) { sim.demolish(o); sound('smash'); select(null) } else el.dataset.sure = String(o.id) },
@@ -672,4 +685,4 @@ function renew() { if (playing) save(); pwa.press() }
 $('#extras').addEventListener('click', e => { if (e.target.closest('[data-update]')) renew() })
 $('#newer').addEventListener('click', e => { if (e.target.closest('[data-later]')) { later = true; updates() } else renew() })
 document.addEventListener('visibilitychange', () => { if (document.hidden) later = false })
-pwa.serve('mountainhome-v9', updates)
+pwa.serve('mountainhome-v10', updates)

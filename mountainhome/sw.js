@@ -1,6 +1,6 @@
 // Bump the version with every release: a new cache is filled completely before it replaces the old one,
 // so the game never runs with a mixture of old and new files.
-const cacheName = 'mountainhome-v9'
+const cacheName = 'mountainhome-v10'
 const files = ['./', 'style.css', 'main.js', 'data.js', 'sim.js', 'render.js', 'art.js', 'sound.js', 'pwa.js', 'manifest.webmanifest', 'icon.png', 'small.png', 'mask.png', 'art/dwarves.png', 'art/manifest.json']
 
 self.addEventListener('install', event => event.waitUntil((async () => {

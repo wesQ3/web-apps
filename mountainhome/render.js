@@ -489,8 +489,8 @@ export class View {
   }
   drawGhost(g, sim, t) {
     const o = this.ghost, c = o.ok ? '#8cf07a' : '#ff7a62'
+    for (const j of o.joins || []) { g.fillStyle = '#ffe27a40'; g.fillRect(j.x0 * 16, j.y * 32, (j.x1 - j.x0) * 16, 32); g.fillStyle = '#ffe27a'; g.fillRect(j.x0 * 16, j.y * 32 + 28, (j.x1 - j.x0) * 16, 1) }
     if (o.shaft) {
-      if (o.link) { g.fillStyle = '#ffe27a40'; g.fillRect(o.link[0] * 16, o.linkY * 32, (o.link[1] - o.link[0]) * 16, 32) }
       g.globalAlpha = .75
       for (let y = o.y0; y <= o.y1; y++) drawShaftCell(g, o.id, o.x * 16, y * 32, y)
       if (o.id === 'stairs') for (let y = o.y0; y < o.y1; y++) drawFlight(g, o.x * 16, y * 32, y % 2)
@@ -500,7 +500,6 @@ export class View {
       for (const y of [o.y0 * 32 - 9, (o.y1 + 1) * 32 + 1]) { g.fillStyle = '#241d1c'; g.fillRect(o.x * 16 + o.w * 8 - 9, y, 18, 8); g.fillStyle = c; g.fillRect(o.x * 16 + o.w * 8 - 8, y + 1, 16, 6); g.fillStyle = '#241d1c'; g.fillRect(o.x * 16 + o.w * 8 - 4, y + 2, 8, 1); g.fillRect(o.x * 16 + o.w * 8 - 4, y + 5, 8, 1) }
       return
     }
-    if (o.corridor) { g.fillStyle = '#ffe27a40'; g.fillRect(o.corridor[0] * 16, o.y * 32, (o.corridor[1] - o.corridor[0]) * 16, 32) }
     const a = roomArt(o.id), h = o.id === 'windmill' ? 64 : o.h * 32
     g.globalAlpha = .75
     if (o.id === 'corridor') for (let i = 0; i < o.w; i++) g.drawImage(a, 16, 0, 16, 32, (o.x + i) * 16, o.y * 32, 16, 32)

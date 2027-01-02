@@ -7,6 +7,7 @@ export const HOUR = 7.5        // seconds per game hour at normal speed
 export const DAY = HOUR * 24   // every day is one month of the dwarven year
 export const GATE = 29         // left tile of the front gate
 export const GATE_W = 6
+export const JOIN = 3          // gaps up to this wide, beside a new room or shaft, are opened along with it
 export const CRANK_REACH = 14  // tiles either side of a crankshaft that receive power
 
 export const MONTHS = ['Granite', 'Slate', 'Felsite', 'Hematite', 'Malachite', 'Galena', 'Limestone', 'Sandstone', 'Timber', 'Moonstone', 'Opal', 'Obsidian']
@@ -83,7 +84,7 @@ export const SHAFTS = {
   crank: { name: 'Crankshaft', cat: 'move', w: 1, rank: 1, base: 80, per: 45, max: 60, start: 4, text: 'Carries power down from windmills or up from the deep. Powers rooms up to 14 tiles away on each level it crosses.' },
 }
 for (const [id, s] of Object.entries(SHAFTS)) { s.id = id; s.shaft = true }
-export const CORRIDOR = { id: 'corridor', name: 'Corridor', cat: 'move', w: 1, h: 1, cost: 0, rank: 1, text: 'Opens any gap between two tunnels, however wide, or digs on into the rock to explore.' }
+export const CORRIDOR = { id: 'corridor', name: 'Corridor', cat: 'move', w: 1, h: 1, cost: 0, rank: 1, text: 'Opens any gap between two tunnels, however wide, or digs on to explore. New rooms, stairs and lifts open small gaps themselves.' }
 
 export const RANKS = [
   null,

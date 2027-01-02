@@ -1,5 +1,5 @@
 // The simulation. No DOM in here, so it can run headless in tests.
-import { W, D, HOUR, DAY, GATE, GATE_W, CRANK_REACH, ROOMS, SHAFTS, RANKS, WONDERS, FIRST, LAST_A, LAST_B, stratumAt } from './data.js'
+import { W, D, HOUR, DAY, GATE, GATE_W, JOIN, CRANK_REACH, ROOMS, SHAFTS, RANKS, WONDERS, FIRST, LAST_A, LAST_B, stratumAt } from './data.js'
 
 const WALK = 4.6          // tiles per second
 const CLIMB = 1.7         // seconds per flight of stairs
@@ -107,7 +107,7 @@ export class Sim {
   // ---------- digging and building ----------
   digCost(x, y) { return x < 0 || x >= W || y < 1 || y > D || this.dug[at(x, y)] ? 0 : stratumAt(y).dig }
 
-  // Returns { ok, cost, why, corridor:[x0,x1] }. Rooms join the nearest tunnel on their level.
+  // Returns { ok, cost, why, joins }. Rooms join the nearest tunnel on their level and anything close by: joins lists the corridors dug to do it.
   check(id, x, y) {
     if (id === 'corridor') return this.checkCorridor(x, y)
     const r = ROOMS[id]
@@ -140,11 +140,45 @@ export class Sim {
     if (r.unique !== false && ['throne', 'station'].includes(id) && this.count(id)) return no('You only need one')
     const link = surface ? null : this.link(x, y, r.w, id === 'hall')
     if (!surface && !link) return no(this.levelOpen(y) ? 'Something blocks the way there' : 'Bring stairs or a lift to this level first')
-    if (link) for (let i = link[0]; i < link[1]; i++) cost += this.digCost(i, y)
-    if (cost > this.money) return { ok: false, why: 'Not enough ☼', cost, corridor: link }
-    const warn = r.power && this.reachCrank(x, x + r.w, y - r.h + 1, y) < 0 ? 'No crankshaft within 14 tiles' : r.gen && r.where !== 'surface' && this.reachCrank(x, x + r.w, y, y) < 0 ? this.crankSpots({ x, y, w: r.w, h: 1 }).length ? 'Add a crankshaft nearby to carry this power' : 'Too far out for any crankshaft to reach' : this.homeNoise(id, x, y)
-    return { ok: true, cost, corridor: link, warn }
+    const way = link && link[1] > link[0] ? [{ x0: link[0], x1: link[1], y }] : []
+    const join = this.afford(cost, way, surface ? [] : Array.from({ length: r.h }, (_, i) => this.sides(x, y - i, r.w)).flat())
+    cost = join.cost
+    if (cost > this.money) return { ok: false, why: 'Not enough ☼', cost, joins: join.joins }
+    const warn = r.power && this.reachCrank(x, x + r.w, y - r.h + 1, y) < 0 ? 'No crankshaft within 14 tiles' : r.gen && r.where !== 'surface' && this.reachCrank(x, x + r.w, y, y) < 0 ? this.crankSpots({ x, y, w: r.w, h: 1 }).length ? 'Add a crankshaft nearby to carry this power' : 'Too far out for any crankshaft to reach' : this.homeNoise(id, x, y) || join.warn
+    return { ok: true, cost, joins: join.joins, warn }
   }
+  // The small gaps between [x, x+w) and a tunnel on either side.
+  sides(x, y, w) {
+    const out = []
+    let a = x - 1, b = x + w
+    while (a >= 0 && !this.dug[at(a, y)] && this.softRock(a, y)) a--
+    while (b < W && !this.dug[at(b, y)] && this.softRock(b, y)) b++
+    if (a >= 0 && a < x - 1 && this.dug[at(a, y)]) out.push({ x0: a + 1, x1: x, y })
+    if (b < W && b > x + w && this.dug[at(b, y)]) out.push({ x0: x + w, x1: b, y })
+    return out.filter(j => j.x1 - j.x0 <= JOIN)
+  }
+  joinCost(l) { let n = 0; for (const j of l) for (let i = j.x0; i < j.x1; i++) n += this.digCost(i, j.y); return n }
+  // Open the small gaps too if the treasury allows, or else only the way in.
+  afford(cost, way, small) {
+    const all = [...way, ...small.filter(j => !way.some(o => o.y === j.y && o.x0 === j.x0))]
+    const full = cost + this.joinCost(all), least = cost + this.joinCost(way)
+    return full <= this.money || least > this.money || full === least ? { cost: full <= this.money ? full : least, joins: full <= this.money ? all : way } : { cost: least, joins: way, warn: 'Not enough ☼ to open the small gaps beside it' }
+  }
+  // Every small gap the treasury can pay to open, cheapest first.
+  openable() {
+    const all = this.gaps().filter(g => g.wide <= JOIN).map(g => ({ x0: g.x, x1: g.x + g.w, y: g.y })).map(j => ({ ...j, cost: this.joinCost([j]) })).sort((a, b) => a.cost - b.cost)
+    const list = []
+    let cost = 0
+    for (const j of all) { if (cost + j.cost > this.money) break; cost += j.cost; list.push(j) }
+    return { all: all.length, list, cost }
+  }
+  openGaps() {
+    const q = this.openable()
+    if (!q.list.length) return q
+    this.earn(-q.cost, 'build'); this.digJoins(q.list); this.rebuild()
+    return q
+  }
+  digJoins(l) { for (const j of l || []) for (let i = j.x0; i < j.x1; i++) this.dig(i, j.y) }
   // Can a tunnel be dug through this cell?
   softRock(x, y) { const n = this.wonderAt(x, y); return !this.lake[at(x, y)] && (!n || n.found) }
   // A corridor through the rock at x. Between two tunnels it opens the whole gap, whatever its width;
@@ -157,24 +191,29 @@ export class Sim {
     if (this.dug[at(x, y)]) return no('Already open. Point at solid rock')
     if (this.lake[at(x, y)]) return no(this.lake[at(x, y)] === 1 ? 'The river runs here' : 'That is magma')
     if (this.wonderAt(x, y)) return no(this.wonderAt(x, y).found ? 'Tap the wonder to open it' : 'The rock here rings hollow')
-    const end = dir => { let i = x + dir; while (i >= 0 && i < W && !this.dug[at(i, y)] && this.softRock(i, y)) i += dir; return i >= 0 && i < W && this.dug[at(i, y)] ? i : null }
+    // A bare shaft is nowhere to go, so look past it.
+    const end = dir => { let i = x + dir; while (i >= 0 && i < W && (this.dug[at(i, y)] ? this.isBare(i, y) : this.softRock(i, y))) i += dir; return i >= 0 && i < W && this.dug[at(i, y)] ? i : null }
     const a = end(-1), b = end(1), open = i => i !== null && this.reach[this.seg[at(i, y)]], gap = a !== null && b !== null
     if (!open(a) && !open(b)) return no(this.levelOpen(y) ? 'Something blocks the way there' : 'Bring stairs or a lift to this level first')
     const from = gap || open(a) ? a + 1 : x, to = gap || !open(a) ? b : x + 1
-    let cost = 0
-    for (let i = from; i < to; i++) cost += this.digCost(i, y)
-    const c = { ok: true, cost, x: from, w: to - from, gap }
+    let cost = 0, n = 0
+    for (let i = from; i < to; i++) { cost += this.digCost(i, y); n += !this.dug[at(i, y)] }
+    const c = { ok: true, cost, x: from, w: to - from, n, gap }
     return cost > this.money ? { ...c, ok: false, why: 'Not enough ☼' } : c
   }
-  // Every stretch of rock that keeps two tunnels on one level apart.
+  // A tunnel that is only a shaft nobody can get off at: a crankshaft, or a Deep Lift going by.
+  isBare(x, y) { return !!this.bare[this.seg[at(x, y)]] }
+  // Every stretch of rock that keeps two tunnels on one level apart. Bare shafts in the middle of one are part of it.
+  // w is its whole width and wide the widest piece of rock in it.
   gaps() {
     const out = []
     for (let y = 1; y <= D; y++) {
-      let from = -1
+      let from = -1, n = 0, wide = 0
       for (let x = 0; x < W; x++) {
-        if (!this.dug[at(x, y)]) { if (!this.softRock(x, y)) from = -1; continue }
-        if (from >= 0 && x > from && (this.reach[this.seg[at(from - 1, y)]] || this.reach[this.seg[at(x, y)]])) out.push({ x: from, y, w: x - from })
-        from = x + 1
+        if (!this.dug[at(x, y)]) { if (!this.softRock(x, y)) from = -1; wide = Math.max(wide, ++n); continue }
+        if (this.isBare(x, y)) { n = 0; continue }
+        if (from >= 0 && x > from && (this.reach[this.seg[at(from - 1, y)]] || this.reach[this.seg[at(x, y)]])) out.push({ x: from, y, w: x - from, wide })
+        from = x + 1; n = wide = 0
       }
     }
     return out
@@ -185,6 +224,7 @@ export class Sim {
     return this.noiseAt({ type: id, x, y, w: r.w, h: 1 }) ? 'Noisy neighbours! Sleepers will grumble' : ''
   }
   lakeSpan(x, y, w, kind) { for (let i = 0; i < w; i++) if (this.lake[at(x + i, y)] !== kind) return false; return true }
+  hallOn(y) { for (const r of this.rooms.values()) if (r.type === 'hall' && r.y === y) return true; return false }
   levelDug(y) { for (let x = 0; x < W; x++) if (this.dug[at(x, y)]) return true; return false }
   levelOpen(y) { for (let x = 0; x < W; x++) if (this.reach[this.seg[at(x, y)]]) return true; return false }
   // Tunnel needed to join [x, x+w) at level y to a tunnel dwarves can walk to: [from, to), possibly empty.
@@ -231,7 +271,7 @@ export class Sim {
     const r = ROOMS[id]
     if (!r) x = c.x
     if (!free) this.earn(-c.cost, 'build')
-    if (c.corridor) for (let i = c.corridor[0]; i < c.corridor[1]; i++) this.dig(i, y)
+    this.digJoins(c.joins)
     const h = r ? r.h : 1, w = r ? r.w : c.w
     for (let yy = y - h + 1; yy <= y; yy++) for (let i = 0; i < w; i++) if (yy > 0) this.dig(x + i, yy)
     let room = null
@@ -272,15 +312,22 @@ export class Sim {
       }
     }
     // Tunnel across on the first level where dwarves can get to it.
-    let link = null, linkY = 0
+    let link = null, linkY = 0, way = []
     for (let y = y0; y <= y1 && !joined; y++) {
       link = y ? this.link(x, y, s.w) : [x, x]
-      if (link) { joined = true; linkY = y; for (let i = link[0]; i < link[1]; i++) cost += this.digCost(i, y) }
+      if (link) { joined = true; linkY = y; if (link[1] > link[0]) way = [{ x0: link[0], x1: link[1], y }] }
     }
     if (!joined && kind === 'crank') for (let y = y0; y <= y1; y++) if (this.levelDug(y)) joined = true
     if (!joined) return no('Start from the surface or a level dwarves can reach')
-    if (cost > this.money) return { ok: false, why: 'Not enough ☼', cost, link, linkY }
-    return { ok: true, cost, link, linkY }
+    // Then open the small gaps on every level. Where nobody gets off, that is only worth it to join what lies on both sides.
+    const small = [], open = (i, y) => i >= 0 && i < W && !!this.dug[at(i, y)]
+    for (let y = Math.max(1, y0); y <= y1; y++) if (!skip || y < skip.y0 || y > skip.y1) {
+      const l = this.sides(x, y, s.w)
+      if (kind === 'stairs' || kind === 'lift' || kind === 'deep' && this.hallOn(y) || l.length + open(x - 1, y) + open(x + s.w, y) > 1) small.push(...l)
+    }
+    const join = this.afford(cost, way, small)
+    if (join.cost > this.money) return { ok: false, why: 'Not enough ☼', cost: join.cost, joins: join.joins }
+    return { ok: true, cost: join.cost, joins: join.joins, warn: join.warn }
   }
   buildShaft(kind, x, y0, y1, free) {
     const c = this.checkShaft(kind, x, y0, y1)
@@ -288,7 +335,7 @@ export class Sim {
     if (!free) this.earn(-c.cost, 'build')
     const s = { id: this.nextId++, kind, x, y0, y1, w: SHAFTS[kind].w, cars: [], q: {}, wait: 3, skip: [], park: 'top', load: 0, spent: c.cost || 0 }
     this.shafts.set(s.id, s)
-    if (c.link) for (let i = c.link[0]; i < c.link[1]; i++) this.dig(i, c.linkY)
+    this.digJoins(c.joins)
     if (SHAFTS[kind].car) this.addCar(s, true)
     this.markShaft(s)
     this.rebuild()
@@ -301,7 +348,7 @@ export class Sim {
     if (!c.ok) return c
     this.earn(-c.cost, 'build'); s.spent += c.cost
     s.y0 = Math.min(y0, s.y0); s.y1 = Math.max(y1, s.y1)
-    this.markShaft(s); this.rebuild()
+    this.digJoins(c.joins); this.markShaft(s); this.rebuild()
     this.emit('built', { x: s.x, y: s.y1, w: s.w, h: 1 })
     return c
   }
@@ -345,11 +392,13 @@ export class Sim {
     let n = 0
     for (let y = 0; y <= D; y++) { let on = false; for (let x = 0; x < W; x++) { const c = at(x, y); if (this.dug[c]) { if (!on) { n++; on = true } this.seg[c] = n } else on = false } }
     this.segCount = n
+    const halls = new Set([0])
+    for (const r of this.rooms.values()) if (r.type === 'hall') halls.add(r.y)
+    this.bare = new Uint8Array(n + 1).fill(1); this.bare[0] = 0
+    for (let y = 0; y <= D; y++) for (let x = 0; x < W; x++) { const c = at(x, y), k = this.shafts.get(this.shaftAt[c])?.kind; if (!(k === 'crank' || k === 'deep' && !halls.has(y))) this.bare[this.seg[c]] = 0 }
     // A port is one place to board one shaft.
     this.ports = []
     this.portsBySeg = Array.from({ length: n + 1 }, () => [])
-    const halls = new Set([0])
-    for (const r of this.rooms.values()) if (r.type === 'hall') halls.add(r.y)
     for (const s of this.shafts.values()) {
       s.ports = {}
       if (s.kind === 'crank') continue
