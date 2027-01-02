@@ -109,7 +109,8 @@ export class Sim {
 
   // Returns { ok, cost, why, corridor:[x0,x1] }. Rooms join the nearest tunnel on their level.
   check(id, x, y) {
-    const r = ROOMS[id] || { id, w: 4, h: 1, cost: 0, rank: 1 }
+    if (id === 'corridor') return this.checkCorridor(x, y)
+    const r = ROOMS[id]
     const no = why => ({ ok: false, why, cost: r.cost })
     const surface = r.where === 'surface'
     if (r.rank > this.rank) return no(`Needs rank ${RANKS[r.rank].name}`)
@@ -144,6 +145,40 @@ export class Sim {
     const warn = r.power && this.reachCrank(x, x + r.w, y - r.h + 1, y) < 0 ? 'No crankshaft within 14 tiles' : r.gen && r.where !== 'surface' && this.reachCrank(x, x + r.w, y, y) < 0 ? this.crankSpots({ x, y, w: r.w, h: 1 }).length ? 'Add a crankshaft nearby to carry this power' : 'Too far out for any crankshaft to reach' : this.homeNoise(id, x, y)
     return { ok: true, cost, corridor: link, warn }
   }
+  // Can a tunnel be dug through this cell?
+  softRock(x, y) { const n = this.wonderAt(x, y); return !this.lake[at(x, y)] && (!n || n.found) }
+  // A corridor through the rock at x. Between two tunnels it opens the whole gap, whatever its width;
+  // past the end of one it runs on as far as x. Returns what check() does, with x and w for the rock to clear.
+  checkCorridor(x, y) {
+    const no = why => ({ ok: false, why, cost: 0, x, w: 1 })
+    if (x < 0 || x >= W) return no('Off the edge of the map')
+    if (y < 1) return no('Build this underground')
+    if (y > D) return no('Nothing lies deeper')
+    if (this.dug[at(x, y)]) return no('Already open. Point at solid rock')
+    if (this.lake[at(x, y)]) return no(this.lake[at(x, y)] === 1 ? 'The river runs here' : 'That is magma')
+    if (this.wonderAt(x, y)) return no(this.wonderAt(x, y).found ? 'Tap the wonder to open it' : 'The rock here rings hollow')
+    const end = dir => { let i = x + dir; while (i >= 0 && i < W && !this.dug[at(i, y)] && this.softRock(i, y)) i += dir; return i >= 0 && i < W && this.dug[at(i, y)] ? i : null }
+    const a = end(-1), b = end(1), open = i => i !== null && this.reach[this.seg[at(i, y)]], gap = a !== null && b !== null
+    if (!open(a) && !open(b)) return no(this.levelOpen(y) ? 'Something blocks the way there' : 'Bring stairs or a lift to this level first')
+    const from = gap || open(a) ? a + 1 : x, to = gap || !open(a) ? b : x + 1
+    let cost = 0
+    for (let i = from; i < to; i++) cost += this.digCost(i, y)
+    const c = { ok: true, cost, x: from, w: to - from, gap }
+    return cost > this.money ? { ...c, ok: false, why: 'Not enough ☼' } : c
+  }
+  // Every stretch of rock that keeps two tunnels on one level apart.
+  gaps() {
+    const out = []
+    for (let y = 1; y <= D; y++) {
+      let from = -1
+      for (let x = 0; x < W; x++) {
+        if (!this.dug[at(x, y)]) { if (!this.softRock(x, y)) from = -1; continue }
+        if (from >= 0 && x > from && (this.reach[this.seg[at(from - 1, y)]] || this.reach[this.seg[at(x, y)]])) out.push({ x: from, y, w: x - from })
+        from = x + 1
+      }
+    }
+    return out
+  }
   homeNoise(id, x, y) {
     const r = ROOMS[id]
     if (!r?.beds && !r?.guests) return ''
@@ -156,7 +191,7 @@ export class Sim {
   link(x, y, w, hall) {
     const joins = i => { const c = at(i, y); return this.dug[c] && (this.reach[this.seg[c]] || hall && this.shafts.get(this.shaftAt[c])?.kind === 'deep') }
     for (let i = 0; i < w; i++) if (joins(x + i)) return [x, x]
-    const pass = i => { const l = this.lake[at(i, y)]; const n = this.wonderAt(i, y); return !l && (!n || n.found) }
+    const pass = i => this.softRock(i, y)
     let left = null, right = null
     for (let i = x - 1; i >= 0; i--) { if (joins(i)) { left = [i + 1, x]; break } if (!pass(i)) break }
     for (let i = x + w; i < W; i++) { if (joins(i)) { right = [x + w, i]; break } if (!pass(i)) break }
@@ -194,9 +229,10 @@ export class Sim {
     const c = this.check(id, x, y)
     if (!c.ok && !free) return c
     const r = ROOMS[id]
+    if (!r) x = c.x
     if (!free) this.earn(-c.cost, 'build')
     if (c.corridor) for (let i = c.corridor[0]; i < c.corridor[1]; i++) this.dig(i, y)
-    const h = r ? r.h : 1, w = r ? r.w : 4
+    const h = r ? r.h : 1, w = r ? r.w : c.w
     for (let yy = y - h + 1; yy <= y; yy++) for (let i = 0; i < w; i++) if (yy > 0) this.dig(x + i, yy)
     let room = null
     if (r) {

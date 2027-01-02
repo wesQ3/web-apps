@@ -335,6 +335,13 @@ export class View {
     const X = s.x * TILE, a = Math.max(s.y0, Math.floor(T / LEVEL)), b = Math.min(s.y1, Math.floor(B / LEVEL))
     for (let y = a; y <= b; y++) {
       if (y === 0) { if (s.kind === 'crank') { g.fillStyle = '#241d1c'; g.fillRect(X + 4, 12, 8, 20); g.fillStyle = '#8a5a2b'; g.fillRect(X + 5, 13, 6, 19) } else this.headgear(g, s, X) } else drawShaftCell(g, s.kind, X, y * LEVEL, y)
+      // A walkway, where there is somewhere to walk to on both sides. Cars pass in front of it.
+      const c = y * W + s.x
+      if (y && s.kind !== 'stairs' && s.x > 0 && s.x + s.w < W && sim.dug[c - 1] && sim.dug[c + s.w]) {
+        const Y = y * LEVEL + FLOOR, w = s.w * TILE
+        g.fillStyle = '#241d1c'; g.fillRect(X, Y - 1, w, 5); g.fillStyle = '#8d8883'; g.fillRect(X, Y, w, 1); g.fillStyle = '#6a5138'; g.fillRect(X, Y + 1, w, 2)
+        g.fillStyle = '#3a2a1a'; for (let i = 7; i < w; i += 8) g.fillRect(X + i, Y + 1, 1, 2)
+      }
     }
     if (s.kind === 'stairs') for (let y = Math.max(s.y0, a - 1); y < Math.min(s.y1, b + 1); y++) drawFlight(g, X, y * LEVEL, y % 2)
     if (s.kind === 'crank') { const live = sim.nets[s.net]?.ratio > 0, f = live ? t * 5 % 4 : 0; for (let y = a; y <= b; y++) for (let i = 0; i < 4; i++) { g.fillStyle = '#5d3a1a'; g.fillRect(X + 6, y * LEVEL + i * 8 + f * 2 | 0, 4, 1) } if (s.y0 >= a) g.drawImage(gearArt(), X, s.y0 * LEVEL + (s.y0 ? 0 : 6)); g.drawImage(gearArt(), X, s.y1 * LEVEL + 16) }
@@ -440,9 +447,17 @@ export class View {
   }
   // Where crankshafts could go, what has power, and what the crankshaft in hand would reach.
   drawPlan(g, sim, t, see) {
-    const { slots, links, crank, bands } = this.plan, glow = .5 + .5 * Math.sin(t * 4), linked = new Set(links.map(l => l.o))
+    const { slots, links, crank, bands, gaps } = this.plan, glow = .5 + .5 * Math.sin(t * 4), linked = new Set(links.map(l => l.o))
     const band = (c, fill) => { g.fillStyle = fill; g.fillRect((c.x - CRANK_REACH) * 16, c.y0 * 32, (CRANK_REACH * 2 + 1) * 16, (c.y1 - c.y0 + 1) * 32) }
     if (bands) { for (const c of sim.cranks) { band(c, '#ffd2571c'); this.box(g, c.x * 16, c.y0 * 32, 16, (c.y1 - c.y0 + 1) * 32, '#ffd257', t) } return }
+    if (gaps) {
+      for (const o of gaps) if (see(o.x, o.y, o.w, 1)) {
+        g.fillStyle = `rgba(140,240,122,${.25 + .2 * glow})`; g.fillRect(o.x * 16, o.y * 32, o.w * 16, 32)
+        g.fillStyle = `rgba(190,255,170,${.5 + .4 * glow})`; g.fillRect(o.x * 16 + 2, o.y * 32 + 18, o.w * 16 - 4, 2)
+        for (let i = 0; i < 4; i++) { g.fillRect(o.x * 16 + 2 + i, o.y * 32 + 18 - i, 1, 2 + i * 2); g.fillRect((o.x + o.w) * 16 - 3 - i, o.y * 32 + 18 - i, 1, 2 + i * 2) }
+      }
+      return
+    }
     if (crank) {
       band(crank, '#ffd25722')
       for (const x of [crank.x - CRANK_REACH, crank.x + CRANK_REACH + 1]) { g.fillStyle = '#ffd25799'; g.fillRect(x * 16 - 1, crank.y0 * 32, 1, (crank.y1 - crank.y0 + 1) * 32) }
@@ -487,7 +502,10 @@ export class View {
     }
     if (o.corridor) { g.fillStyle = '#ffe27a40'; g.fillRect(o.corridor[0] * 16, o.y * 32, (o.corridor[1] - o.corridor[0]) * 16, 32) }
     const a = roomArt(o.id), h = o.id === 'windmill' ? 64 : o.h * 32
-    g.globalAlpha = .75; g.drawImage(a, o.x * 16, (o.y + 1) * 32 - h, o.w * 16, h); g.globalAlpha = 1
+    g.globalAlpha = .75
+    if (o.id === 'corridor') for (let i = 0; i < o.w; i++) g.drawImage(a, 16, 0, 16, 32, (o.x + i) * 16, o.y * 32, 16, 32)
+    else g.drawImage(a, o.x * 16, (o.y + 1) * 32 - h, o.w * 16, h)
+    g.globalAlpha = 1
     if (!o.ok) { g.fillStyle = '#ff3a2a44'; g.fillRect(o.x * 16, (o.y + 1) * 32 - h, o.w * 16, h) }
     this.box(g, o.x * 16, (o.y + 1) * 32 - h, o.w * 16, h, c, t)
   }

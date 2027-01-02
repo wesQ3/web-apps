@@ -157,15 +157,16 @@ function choose(id, room) {
 // Offer the legal spot nearest to where the player is looking.
 function suggest(cx, cy) {
   const i = tool.i, surface = i.where === 'surface'
+  if (tool.id === 'corridor') return suggestGap(cx, cy)
   let best = null, score = Infinity
   for (let y = surface ? 0 : 1; y <= (surface ? 0 : D); y++) {
     if (!surface && !sim.levelOpen(y)) { if (tool.id !== 'hall' || !sim.levelDug(y)) continue }
     for (let x = 0; x <= W - i.w; x++) {
       const far = Math.abs(x + i.w / 2 - cx) + Math.abs(y - cy) * 3
       if (far >= score) continue
-      const c = sim.check(tool.id === 'corridor' ? 'corridor' : tool.id, x, y)
+      const c = sim.check(tool.id, x, y)
       const fits = c.ok || c.why === 'Not enough ☼'
-      if (!fits || tool.id === 'corridor' && !c.cost) continue
+      if (!fits) continue
       const s = far + (c.corridor ? (c.corridor[1] - c.corridor[0]) * 1.5 : 0) + (c.warn ? 25 : 0)
       if (s < score) { score = s; best = { x, y } }
     }
@@ -173,6 +174,20 @@ function suggest(cx, cy) {
   tool.found = !!best
   if (best) Object.assign(tool, best)
   else { tool.x = Math.max(0, Math.min(W - i.w, Math.round(cx - i.w / 2))); tool.y = surface ? 0 : Math.max(1, Math.round(cy)) }
+}
+// Offer the handiest gap between two tunnels, or if the levels are all joined up, a little exploring.
+function suggestGap(cx, cy) {
+  let best = null, score = Infinity
+  const offer = (x, y, w, mid) => { const s = Math.abs(mid - cx) + Math.abs(y - cy) * 3 + w; if (s < score) { score = s; best = { x, y } } }
+  for (const g of sim.gaps()) for (let x = g.x; x < g.x + g.w; x++) if (!sim.wonderAt(x, g.y)) { offer(x, g.y, g.w, g.x + g.w / 2); break }
+  if (!best) for (let y = 1; y <= D; y++) if (sim.levelOpen(y)) for (let x = 0; x < W; x++) { const c = sim.check('corridor', x, y); if (c.w === 4 && c.cost) offer(x, y, 4, x) }
+  Object.assign(tool, best || { x: Math.max(0, Math.min(W - 1, Math.round(cx))), y: Math.max(1, Math.round(cy)) })
+}
+function corridorNote(g) {
+  view.plan = { slots: [], links: [], gaps: sim.gaps() }
+  if (g.why) return `<p class="bad">${g.why}</p>`
+  const n = `${g.w} ${g.w === 1 ? 'tile' : 'tiles'}`
+  return g.gap ? `<p class="good">Opens this gap of ${n}, so dwarves can walk straight through.</p>` : `<p>Digs ${n} on from the tunnel. Tap further along to go further.</p>`
 }
 function suggestShaft(room) {
   // A crankshaft is most use beside something that turns it, or failing that something it could turn.
@@ -221,6 +236,7 @@ function aim() {
   const i = tool.i
   if (i.shaft) { const c = sim.checkShaft(tool.id, tool.x, tool.y, tool.y + tool.len); return { ...c, id: tool.id, shaft: true, x: tool.x, y0: tool.y, y1: tool.y + tool.len, w: i.w } }
   const c = sim.check(tool.id, tool.x, tool.y)
+  if (tool.id === 'corridor') return { ...c, id: tool.id, y: tool.y, h: 1 }
   return { ...c, id: tool.id, x: tool.x, y: tool.y, w: i.w, h: i.h }
 }
 function showGhost() {
@@ -238,7 +254,7 @@ function placing() {
   if (!tool) return
   const g = view.ghost, i = tool.i
   if (i.power && !i.shaft || i.gen) view.plan = { slots: [], links: [], bands: true }
-  const note = tool.id === 'crank' ? crankNote(g) : g.why ? `<p class="bad">${g.why}</p>` : g.warn ? `<p class="warn">${g.warn}</p>` : `<p>${tool.told ? 'Tap the map to move it.' : i.text}</p>`
+  const note = tool.id === 'crank' ? crankNote(g) : tool.id === 'corridor' ? corridorNote(g) : g.why ? `<p class="bad">${g.why}</p>` : g.warn ? `<p class="warn">${g.warn}</p>` : `<p>${tool.told ? 'Tap the map to move it.' : i.text}</p>`
   set(el, `<div><h2>${i.name}${i.shaft ? ` · levels ${g.y0}–${g.y1}` : g.y ? ` · level ${g.y}` : ''}</h2>${note}</div><div class="row">${i.shaft ? '<button class="btn" data-do="shorter" aria-label="Shorter">−</button><button class="btn" data-do="longer" aria-label="Longer">+</button>' : ''}</div>
     <div class="row"><button class="btn" data-do="cancel">Done</button></div><div class="row"><button class="btn gold" data-do="build" ${g.ok ? '' : 'disabled'}>Dig · ${money(g.cost || 0)}</button></div>`)
 }
@@ -246,7 +262,7 @@ function cancel() { tool = null; if (view) view.ghost = view.plan = null }
 function commit() {
   const g = aim()
   if (!g?.ok) { sound('no'); placing(); return }
-  const r = g.shaft ? sim.buildShaft(g.id, g.x, g.y0, g.y1) : sim.build(g.id, g.x, g.y)
+  const r = g.shaft ? sim.buildShaft(g.id, g.x, g.y0, g.y1) : sim.build(g.id, tool.x, g.y)
   if (!r.ok) return
   sound('dig'); view.float(`−${money(g.cost)}`, g.x + g.w / 2, g.shaft ? g.y0 : g.y, '#ffb09a')
   tool.told = true
@@ -440,12 +456,12 @@ function pointers(el) {
     if (fingers.size > 2) return
     const p = view.world(e.clientX, e.clientY), g = view.ghost
     drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false, grab: '' }
-    if (g) {
+    if (g && !g.gap) {
       const slop = 20 * view.dpr / view.zoom, top = (g.shaft ? g.y0 : g.y - g.h + 1) * 32, bot = ((g.shaft ? g.y1 : g.y) + 1) * 32
       if (p.x > g.x * 16 - slop && p.x < (g.x + g.w) * 16 + slop) {
         if (g.shaft && Math.abs(p.y - bot) < slop) drag.grab = 'end'
         else if (g.shaft && Math.abs(p.y - top) < slop) drag.grab = 'start'
-        else if (p.y > top - slop / 2 && p.y < bot + slop / 2) { drag.grab = 'move'; drag.dx = p.x / 16 - g.x; drag.dy = Math.floor(p.y / 32) - (g.shaft ? g.y0 : g.y) }
+        else if (p.y > top - slop / 2 && p.y < bot + slop / 2) { drag.grab = 'move'; drag.dx = tool.id === 'corridor' ? .5 : p.x / 16 - g.x; drag.dy = Math.floor(p.y / 32) - (g.shaft ? g.y0 : g.y) }
       }
     }
   })
@@ -656,4 +672,4 @@ function renew() { if (playing) save(); pwa.press() }
 $('#extras').addEventListener('click', e => { if (e.target.closest('[data-update]')) renew() })
 $('#newer').addEventListener('click', e => { if (e.target.closest('[data-later]')) { later = true; updates() } else renew() })
 document.addEventListener('visibilitychange', () => { if (document.hidden) later = false })
-pwa.serve('mountainhome-v8', updates)
+pwa.serve('mountainhome-v9', updates)

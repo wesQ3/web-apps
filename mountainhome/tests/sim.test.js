@@ -75,6 +75,29 @@ const run = (s, secs) => { for (let t = 0; t < secs; t += 1 / 20) s.step(1 / 20)
   s.buildShaft('stairs', 30, 0, 4); s.buildShaft('crank', 20, 0, 2); s.buildShaft('crank', 20, 3, 5); s.buildShaft('crank', 21, 7, 9, true)
   const [a, b, c] = s.cranks; ok(a.net === b.net && c.net !== b.net, 'crankshafts end to end turn together, and ones that only come close do not')
 }
+{ // corridors
+  const s = new Sim({ seed: 7 }); s.money = 1e6
+  const clear = y => [...Array(20).keys()].every(i => s.softRock(24 + i, y)), y = [2, 3, 4].find(clear)
+  for (const w of [1, 2, 3, 9]) {
+    const t = new Sim({ seed: 7 }); t.money = 1e6; t.buildShaft('stairs', 30, 0, 4, true); t.build('dorm', 26, y, true); t.buildShaft('stairs', 32 + w, 0, 4, true)
+    const near = t.seg[y * W + 27], far = () => t.seg[y * W + 32 + w]
+    const g = t.gaps().find(g => g.y === y), c = t.check('corridor', 32 + (w >> 1), y), m = t.money
+    ok(near !== far() && g?.w === w && c.ok && c.gap && c.w === w && c.cost === 8 * w, `a gap of ${w} can be opened`)
+    t.build('corridor', 32 + (w >> 1), y); ok(t.seg[y * W + 27] === far() && !t.gaps().some(g => g.y === y) && m - t.money === 8 * w, 'and then it can be walked')
+  }
+  s.buildShaft('stairs', 30, 0, 4, true)
+  const c = s.check('corridor', 38, y); ok(c.ok && !c.gap && c.x === 32 && c.w === 7, 'past the last tunnel it digs as far as you point')
+  ok(!s.check('corridor', 30, y).ok && !s.check('corridor', 38, 9).ok, 'but not where it is open already, or where nobody can get to')
+}
+for (const kind of ['crank', 'lift', 'stairs', 'deep']) { // nothing that goes up and down stops anyone walking past
+  const s = new Sim({ seed: 7 }); s.money = 1e6; s.rank = 6
+  const y = 3, x = 40, w = { crank: 1, deep: 3 }[kind] || 2
+  s.buildShaft('stairs', 34, 0, 4, true); s.buildShaft(kind, x, kind === 'deep' ? 0 : 1, 5, true); s.build('statue', x + w, y, true); for (let i = 36; i < x; i++) s.dig(i, y); s.rebuild()
+  const r = [...s.rooms.values()][0], d = s.spawn('res', 'miner', 37, y), p = s.plan(d, x + w + 2, y)
+  ok(!r.cut && p?.length === 1 && p[0].k === 'walk', `a ${kind} shaft does not block the way`)
+  s.go(d, r, 1, 'rest'); let far = 0, rode = false; for (let i = 0; i < 200; i++) { s.step(.05); if (d.st === 'wait' || d.st === 'ride' || d.y !== y) rode = true; far = Math.max(far, d.x) }
+  ok(far > x + w && !rode, 'and a dwarf strolls past it')
+}
 { // repairs
   const s = new Sim({ seed: 7 }); s.money = 1e6
   s.buildShaft('stairs', 30, 0, 4); for (const y of [2, 3, 4]) s.build('dorm', 24, y)

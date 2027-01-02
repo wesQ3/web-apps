@@ -83,7 +83,7 @@ export const SHAFTS = {
   crank: { name: 'Crankshaft', cat: 'move', w: 1, rank: 1, base: 80, per: 45, max: 60, start: 4, text: 'Carries power down from windmills or up from the deep. Powers rooms up to 14 tiles away on each level it crosses.' },
 }
 for (const [id, s] of Object.entries(SHAFTS)) { s.id = id; s.shaft = true }
-export const CORRIDOR = { id: 'corridor', name: 'Corridor', cat: 'move', w: 4, h: 1, cost: 0, rank: 1, text: 'Plain dug tunnel, to join things up or explore the rock.' }
+export const CORRIDOR = { id: 'corridor', name: 'Corridor', cat: 'move', w: 1, h: 1, cost: 0, rank: 1, text: 'Opens any gap between two tunnels, however wide, or digs on into the rock to explore.' }
 
 export const RANKS = [
   null,
